@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diffuser</title>
+<meta name="theme-color" content="#2F5D50">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&family=Playfair+Display:ital,wght@1,600&display=swap" rel="stylesheet">
+<style>
+:root{--main:#2F5D50;--gold:#C9A24B;--bg:#F7F4EE;--ink:#1f2a26;--card:#fff;--line:#e4ddcf;--soft:#eef2ec}
+body.wbf{--main:#E03131;--gold:#1f2a26;--bg:#f6f7f9;--soft:#fdecec;--line:#e3e5ea}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Montserrat,system-ui,sans-serif;overflow-x:clip;transition:background .2s}
+header{background:var(--main);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:5}
+header h1{font:italic 600 24px/1.1 "Playfair Display",serif;margin:0;flex:1}
+main{max-width:720px;margin:0 auto;padding:16px 14px 120px}
+section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+h2{font-size:15px;margin:0 0 12px;color:var(--main)}
+label{display:block;font-size:14px;font-weight:600;margin:12px 0 6px}
+input[type=text],input[type=url],input[type=password],select,textarea{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+textarea{min-height:190px;resize:vertical}
+button{font:inherit;font-weight:600;border:0;border-radius:12px;padding:12px 16px;min-height:44px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.primary{background:var(--main);color:#fff;width:100%;font-size:17px}
+.ghost{background:var(--soft);color:var(--main)}
+.icon{background:transparent;color:#fff;font-size:22px;padding:6px 10px}
+.brands{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.brand{border:2px solid var(--line);background:#fff;color:var(--ink);text-align:left;padding:12px}
+.brand b{display:block;font-size:16px}.brand span{font-size:13px;font-weight:400;opacity:.75}
+.brand[aria-pressed=true]{border-color:var(--main);background:var(--soft)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.check{display:flex;gap:8px;align-items:center;font-weight:400;margin:10px 0 0}
+.check input{width:22px;height:22px}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;cursor:pointer;display:block;font-weight:600;color:var(--main)}
+.drop input{display:none}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;margin-top:12px}
+.thumbs div{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#ddd}
+.thumbs img,.thumbs video{width:100%;height:100%;object-fit:cover}
+.thumbs button{position:absolute;top:4px;right:4px;min-height:0;padding:2px 8px;border-radius:20px;background:rgba(0,0,0,.6);color:#fff}
+.net{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:12px}
+.net-h{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.net-h strong{flex:1}
+.tag{font-size:12px;font-weight:600;padding:3px 8px;border-radius:20px;background:var(--soft);color:var(--main)}
+.tag.manual{background:#f1eadb;color:#7a5b14}
+.previews{display:flex;gap:8px;overflow-x:auto;margin-bottom:8px}
+.previews img{height:110px;border-radius:8px;flex:none}
+.count{font-size:12px;text-align:right;opacity:.7}
+.count.over{color:#c92a2a;opacity:1;font-weight:700}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.btns button{flex:1}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));z-index:5}
+.bar div{max-width:720px;margin:0 auto}
+.hidden{display:none!important}
+.msg{padding:10px 12px;border-radius:10px;margin-top:10px;font-size:14px}
+.msg.ok{background:#e6f4ea;color:#1e5b31}.msg.err{background:#fdecec;color:#a51d1d}.msg.info{background:var(--soft);color:var(--main)}
+dialog{border:0;border-radius:16px;max-width:560px;width:calc(100% - 24px);padding:18px}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+small{display:block;font-size:13px;opacity:.75;margin-top:4px}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:20}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Diffuser</h1>
+  <button class="icon" id="openSettings" aria-label="Réglages">⚙</button>
+</header>
+
+<main>
+  <section>
+    <h2>1. Pour quelle marque ?</h2>
+    <div class="brands">
+      <button class="brand" id="b-perle" aria-pressed="true"><b>La Perle des Alpes</b><span>Insta, FB, LinkedIn, WhatsApp</span></button>
+      <button class="brand" id="b-wbf" aria-pressed="false"><b>Wanna B Free</b><span>Insta, FB, LinkedIn, X, Discord, Keet</span></button>
+    </div>
+    <label for="pillar">Thème du post</label>
+    <select id="pillar"></select>
+    <label for="partner" id="partnerLabel">Partenaire à taguer (optionnel)</label>
+    <select id="partner"></select>
+    <label for="about">De quoi parle le post ? (une phrase suffit)</label>
+    <input type="text" id="about" placeholder="ex. coucher de soleil sur Les Mosses depuis le balcon">
+    <label class="check"><input type="checkbox" id="luma"> Luma raconte (« B2Buddy et moi… »)</label>
+  </section>
+
+  <section>
+    <h2>2. Photos ou vidéos</h2>
+    <label class="drop" for="files">📷 Choisir des photos ou vidéos<input type="file" id="files" accept="image/*,video/*" multiple></label>
+    <div class="thumbs" id="thumbs"></div>
+    <label class="check"><input type="checkbox" id="brandOverlay" checked> Ajouter le logo et le site sur les photos</label>
+  </section>
+
+  <button class="primary" id="prepare">✨ Préparer le post</button>
+  <div id="prepMsg"></div>
+
+  <section id="result" class="hidden">
+    <h2>3. Vérifie et diffuse</h2>
+    <div id="nets"></div>
+  </section>
+</main>
+
+<div class="bar hidden" id="bar"><div>
+  <button class="primary" id="publish">🚀 Publier automatiquement</button>
+  <div id="pubMsg"></div>
+</div></div>
+
+<dialog id="settings">
+  <h2>Réglages</h2>
+  <label for="hook">Adresse du webhook Make</label>
+  <input type="url" id="hook" placeholder="https://hook.eu2.make.com/...">
+  <small>Elle publie sur Facebook, Instagram, LinkedIn et Discord. Reste uniquement sur ce téléphone.</small>
+  <label for="gkey">Clé IA Gemini (optionnel, gratuite)</label>
+  <input type="password" id="gkey" placeholder="AIza..." autocomplete="off">
+  <small>Avec une clé, les légendes sont écrites par l'IA à partir de tes photos. Sans clé, l'app utilise les modèles du guide de marque. Clé gratuite sur aistudio.google.com.</small>
+  <label for="gmodel">Modèle Gemini</label>
+  <input type="text" id="gmodel" value="gemini-2.5-flash">
+  <div class="btns"><button class="ghost" id="closeSettings">Fermer</button><button class="primary" id="saveSettings">Enregistrer</button></div>
+</dialog>
+
+<div id="toast" class="hidden" role="status"></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d = '') { try { return localStorage.getItem('diffuser.' + k) ?? d } catch { return d } },
+  set(k, v) { try { localStorage.setItem('diffuser.' + k, v) } catch {} }
+};
+
+// ---------- Guide de marque (repris de la mémoire du projet, validé le 17.12) ----------
+const BRANDS = {
+  perle: {
+    name: 'La Perle des Alpes', site: 'perledesalpes.ch', url: 'https://perledesalpes.ch',
+    logo: 'logo-perle.png',
+    nets: ['instagram', 'facebook', 'linkedin', 'whatsapp'],
+    pillars: {
+      nature: { label: 'Nature et local', emoji: '🏔️', tags: ['#AlpesVaudoises', '#SwissAlps', '#MySwitzerland', '#InLoveWithSwitzerland', '#NatureLovers', '#Rando'],
+        lines: ['Les Mosses en mode carte postale, vue directe depuis La Perle.', 'Ici, la nature fait le spectacle et toi, tu profites.', 'Un plaid, une boisson chaude et zéro notification (à part celle-ci 😌).'],
+        en: 'Fresh air, big views and slow mornings in the Swiss Alps.' },
+      bienetre: { label: 'Bien-être', emoji: '🌿', tags: ['#BienEtre', '#SlowTravel', '#SwissAlps', '#Chalet', '#MySwitzerland'],
+        lines: ['Ralentir, respirer, prendre du temps pour soi : ici, c\'est le programme.', 'Le cocon parfait pour recharger les batteries (les tiennes, pas celles du téléphone).', 'Massage, nature et silence : le trio gagnant.'],
+        en: 'Your cosy wellbeing escape in the Swiss Alps.' },
+      futur: { label: 'Ouvert au futur (tech, crypto, Luma)', emoji: '⚡', tags: ['#SwissBTCPay', '#Bitcoin', '#PayWithBitcoin', '#SwissAlps', '#Schweiz'],
+        lines: ['Eco, crypto et dodo : oui, ici on accepte le Bitcoin.', 'Un chalet dans les Alpes, un pied dans le futur.', 'Renseigne-toi, reste curieux : chacun est responsable de ses choix.'],
+        en: 'Alpine stay, Bitcoin accepted. Eco, crypto & sleep.' }
+    },
+    base: ['#PerleDesAlpes', '#LesMosses'], cross: '#WannaBFree', always: '#SwissBTCPay',
+    cta: { instagram: '👉 Abonne-toi et partage ce post à la personne avec qui tu viendrais.\nRéserve en direct : lien en bio 🏔️',
+           facebook: 'Partage ce post à la personne avec qui tu viendrais 💛\nRéservation en direct : https://perledesalpes.ch',
+           linkedin: 'Tu connais quelqu\'un qui a besoin d\'une vraie pause ? Partage-lui ce post.\n👉 https://perledesalpes.ch' }
+  },
+  wbf: {
+    name: 'Wanna B Free', site: 'wannabfree.app', url: 'https://wannabfree.app',
+    logo: 'logo-wbf.png',
+    nets: ['instagram', 'facebook', 'linkedin', 'discord', 'x', 'keet'],
+    pillars: {
+      bd: { label: 'BD Luma', emoji: '🤖', tags: ['#Luma', '#VoyagerAutrement', '#SlowTravel', '#SwissAlps'],
+        lines: ['Nouvel épisode des aventures de Luma et B2Buddy sur Terre.', 'Luma continue sa découverte de la Suisse, un pas après l\'autre.'],
+        en: 'Luma\'s journey on Earth continues.' },
+      creator: { label: 'Portrait creator ou guardian', emoji: '🤝', tags: ['#ConsommerLocal', '#EconomieLocale', '#TourismeResponsable', '#Suisse'],
+        lines: ['Découvrir. Rencontrer. Soutenir. Voici quelqu\'un qui fait vivre notre région.', 'Chaque acteur local fait partie de la communauté WannaB Free.'],
+        en: 'Meet the locals who make responsible travel possible.' },
+      communaute: { label: 'Communauté et nature', emoji: '🌍', tags: ['#TourismeResponsable', '#SlowTravel', '#SwissAlps', '#Schweiz'],
+        lines: ['Voyager, autrement ! Ensemble, on soutient ce qui fait vivre nos montagnes.', 'Le tourisme local et responsable, ça commence ici, aux Mosses.'],
+        en: 'Travel differently. Support local.' }
+    },
+    base: ['#WannaBFree', '#Luma', '#VoyagerAutrement'], cross: '#PerleDesAlpes', always: '',
+    cta: { instagram: '👉 Rejoins la communauté (lien en bio). Prestataire ou association ? Deviens creator ou guardian !',
+           facebook: '👉 Rejoins la communauté : https://wannabfree.app\nPrestataire ou association ? Deviens creator ou guardian !',
+           linkedin: 'Prestataire local ou association ? Rejoins le mouvement et deviens creator ou guardian.\n👉 https://wannabfree.app' }
+  }
+};
+const PARTNERS = [
+  ['', 'Aucun'], ['@nikotille', 'Wild and Ride (Nicolas Tille)'], ['@exosport.ch', 'ExoSport (Stéphane Genet)'],
+  ['@tchinspirit', 'Tchin Spirit (massages)'], ['@nutrinathe', 'Espace Nutrinathe'], ['@yogarbre', 'Yogarbre (Priska)'],
+  ['@la.potiniere.des.diablerets', 'La Potinière'], ['@heftisports', 'Hefti Sports']
+];
+const NETS = {
+  instagram: { name: 'Instagram', auto: true, fmt: 'portrait' },
+  facebook: { name: 'Facebook', auto: true, fmt: 'square' },
+  linkedin: { name: 'LinkedIn', auto: true, fmt: 'square' },
+  discord: { name: 'Discord', auto: true, fmt: 'square' },
+  whatsapp: { name: 'Statut WhatsApp', auto: false, fmt: 'story' },
+  x: { name: 'X', auto: false, fmt: 'square', max: 280 },
+  keet: { name: 'Keet', auto: false, fmt: 'square' }
+};
+const FORMATS = { square: [1080, 1080], portrait: [1080, 1350], story: [1080, 1920] };
+
+// ---------- État ----------
+let brand = store.get('brand', 'perle');
+let media = []; // {file, url, kind}
+let outputs = null; // {square:[Blob], portrait:[...], story:[...], videos:[File]}
+const logos = {};
+for (const k in BRANDS) { const i = new Image(); i.src = BRANDS[k].logo; logos[k] = i; }
+
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add('hidden'), 2600); }
+function msg(el, kind, text) { el.innerHTML = ''; if (!text) return; const d = document.createElement('div'); d.className = 'msg ' + kind; d.textContent = text; el.append(d); }
+
+function setBrand(b) {
+  brand = b; store.set('brand', b);
+  document.body.classList.toggle('wbf', b === 'wbf');
+  $('b-perle').setAttribute('aria-pressed', b === 'perle');
+  $('b-wbf').setAttribute('aria-pressed', b === 'wbf');
+  const P = BRANDS[b].pillars;
+  $('pillar').innerHTML = Object.entries(P).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('');
+  $('partner').innerHTML = PARTNERS.map(([v, n]) => `<option value="${v}">${n}${v ? ' ' + v : ''}</option>`).join('');
+  $('result').classList.add('hidden'); $('bar').classList.add('hidden'); outputs = null;
+}
+
+// ---------- Médias ----------
+function addFiles(list) {
+  for (const f of list) {
+    if (!/^image|^video/.test(f.type)) continue;
+    media.push({ file: f, url: URL.createObjectURL(f), kind: f.type.startsWith('video') ? 'video' : 'image' });
+  }
+  drawThumbs();
+}
+function drawThumbs() {
+  const box = $('thumbs'); box.innerHTML = '';
+  media.forEach((m, i) => {
+    const d = document.createElement('div');
+    const el = document.createElement(m.kind === 'video' ? 'video' : 'img');
+    el.src = m.url; if (m.kind === 'video') el.muted = true;
+    const x = document.createElement('button'); x.textContent = '✕'; x.setAttribute('aria-label', 'Retirer');
+    x.onclick = () => { URL.revokeObjectURL(m.url); media.splice(i, 1); drawThumbs(); };
+    d.append(el, x); box.append(d);
+  });
+}
+function loadImg(url) { return new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url; }); }
+
+function render(img, fmt, overlay) {
+  const [W, H] = FORMATS[fmt];
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  const r = img.naturalWidth / img.naturalHeight;
+  const cover = (w, h) => { const s = Math.max(w / img.naturalWidth, h / img.naturalHeight); return [img.naturalWidth * s, img.naturalHeight * s]; };
+  if (fmt === 'story' && r > 0.7) {
+    // Fond flou + photo entière au centre
+    const [cw, ch] = cover(W, H);
+    x.filter = 'blur(40px) brightness(0.75)'; x.drawImage(img, (W - cw) / 2, (H - ch) / 2, cw, ch); x.filter = 'none';
+    const w = W, h = W / r; x.drawImage(img, 0, (H - h) / 2, w, h);
+  } else {
+    const [cw, ch] = cover(W, H); x.drawImage(img, (W - cw) / 2, (H - ch) / 2, cw, ch);
+  }
+  if (overlay) {
+    const g = x.createLinearGradient(0, H * 0.72, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.55)');
+    x.fillStyle = g; x.fillRect(0, H * 0.72, W, H * 0.28);
+    const L = logos[brand]; const lw = W * (brand === 'wbf' ? 0.3 : 0.32); const lh = lw * (L.naturalHeight / L.naturalWidth || 0.5);
+    const ly = H - lh - (fmt === 'story' ? 230 : 70);
+    if (brand === 'wbf') { x.fillStyle = 'rgba(255,255,255,0.92)'; x.beginPath(); x.roundRect((W - lw) / 2 - 18, ly - 12, lw + 36, lh + 24, 24); x.fill(); }
+    if (L.complete && L.naturalWidth) x.drawImage(L, (W - lw) / 2, ly, lw, lh);
+    x.fillStyle = brand === 'wbf' ? '#fff' : '#C9A24B'; x.font = '600 30px Montserrat, sans-serif'; x.textAlign = 'center';
+    x.fillText(BRANDS[brand].site, W / 2, ly + lh + 48);
+  }
+  return new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.88));
+}
+
+async function buildOutputs() {
+  const o = { square: [], portrait: [], story: [], videos: [] };
+  const ov = $('brandOverlay').checked;
+  for (const m of media) {
+    if (m.kind === 'video') { o.videos.push(m.file); continue; }
+    const img = await loadImg(m.url);
+    for (const f of Object.keys(FORMATS)) o[f].push(await render(img, f, ov));
+  }
+  return o;
+}
+
+// ---------- Légendes ----------
+const pick = a => a[Math.floor(Math.random() * a.length)];
+function hashtags(n, extra = []) {
+  const B = BRANDS[brand], P = B.pillars[$('pillar').value];
+  // marque d'abord, puis thème, coupé à n-1, et toujours le hashtag croisé à la fin
+  const list = [...new Set([...B.base, B.always, ...extra, ...P.tags].filter(t => t && t !== B.cross))];
+  return [...list.slice(0, n - 1), B.cross].join(' ');
+}
+function templateCaptions() {
+  const B = BRANDS[brand], P = B.pillars[$('pillar').value];
+  const about = $('about').value.trim();
+  const partner = $('partner').value;
+  const luma = $('luma').checked;
+  const subject = about ? about.charAt(0).toUpperCase() + about.slice(1) : P.lines[0];
+  const opener = luma ? `B2Buddy et moi avons découvert ça : ${about || 'un coin magique'} ${P.emoji}` : `${subject} ${P.emoji}`;
+  const line = pick(P.lines.filter(l => l !== subject));
+  const tagP = partner ? `\nMerci ${partner} 🙌` : '';
+  const en = `🇬🇧 ${P.en}`;
+  const long = (cta, n) => `${opener}\n${line}${tagP}\n\n${en}\n\n${cta}\n\n${hashtags(n)}`;
+  const short = `${opener} ${B.site}`;
+  const c = {
+    instagram: long(B.cta.instagram, 10),
+    facebook: long(B.cta.facebook, 8),
+    linkedin: `${opener}\n\n${line}${tagP}\n\n${en}\n\n${B.cta.linkedin}\n\n${hashtags(6)}`,
+    whatsapp: `${short} ✨`,
+    discord: `${P.emoji} **${subject}**\n${line}${tagP}\nEt toi, c'est quoi ton coin de nature préféré ? Réponds avec ta photo 👇\n${B.url}`,
+    keet: `${opener}\n${line}\n${en}\nPartage ton coin de nature préféré 👇\n${hashtags(3)}`
+  };
+  let x = `${opener} ${en.replace('🇬🇧 ', '')}\n${B.site}\n${hashtags(4)}`;
+  if (x.length > 280) x = `${opener}\n${B.site}\n${hashtags(3)}`;
+  c.x = x.slice(0, 280);
+  return c;
+}
+
+async function aiCaptions(o) {
+  const key = store.get('gkey'); if (!key) return null;
+  const model = store.get('gmodel', 'gemini-2.5-flash') || 'gemini-2.5-flash';
+  const B = BRANDS[brand], P = B.pillars[$('pillar').value];
+  const nets = B.nets;
+  const guide = brand === 'perle'
+    ? `Marque : La Perle des Alpes, appartement de vacances aux Mosses (Alpes vaudoises), site perledesalpes.ch. Ton : fun, léger, humour, touche élégante cocon. Tutoiement. Quelques emojis. Légende en français + 1 à 2 phrases en anglais (préfixe 🇬🇧). CTA prioritaire : s'abonner et partager, puis réserver en direct sur perledesalpes.ch (Instagram : "lien en bio"). Hashtags 5 à 10, toujours #PerleDesAlpes #LesMosses et #WannaBFree, presque toujours #SwissBTCPay ; autres possibles : ${P.tags.join(' ')}. Principes : bienveillant, neutre religion/politique, jamais d'incitation à investir en crypto, pas d'adresse exacte, ne jamais critiquer de concurrent.`
+    : `Marque : Wanna B Free (WBF), tourisme local et responsable, site wannabfree.app. Mascotte : Luma, robot voyageur arrivé sur Terre, et son compagnon B2Buddy. Slogans : "Voyager, autrement !" et "Découvrir. Rencontrer. Soutenir.". Ton : engagé, inspirant, fun, tutoiement, quelques emojis. Français + 1 à 2 phrases en anglais (🇬🇧). CTA : rejoindre la communauté (Discord, abonnement) ; prestataire ou association : devenir creator ou guardian. Hashtags : toujours #WannaBFree et #PerleDesAlpes ; autres : ${[...B.base, ...P.tags].join(' ')}. Principes : bienveillant, neutre religion/politique, jamais d'incitation à investir en crypto.`;
+  const prompt = `${guide}
+Thème : ${P.label}. Sujet donné par le propriétaire : "${$('about').value.trim() || '(décris ce que tu vois sur la photo)'}".
+${$('partner').value ? 'Partenaire à taguer : ' + $('partner').value + '.' : ''}
+${$('luma').checked ? 'Luma est narrateur, à la première personne ("B2Buddy et moi...").' : 'Parle au nom de la marque.'}
+Écris une légende par réseau, adaptée à ses codes : ${nets.join(', ')}. Instagram : accroche forte, 10 hashtags max. Facebook : un peu plus conversationnel, lien cliquable. LinkedIn : plus posé et professionnel, 3 à 6 hashtags. Statut WhatsApp : une seule phrase courte + site. X : 280 caractères maximum, hashtags compris. Discord : message communautaire avec une question. Keet : court et chaleureux.
+Réponds uniquement en JSON avec les clés : ${nets.join(', ')}.`;
+  const parts = [{ text: prompt }];
+  if (o.square[0]) {
+    const small = await shrink(o.square[0]);
+    parts.push({ inline_data: { mime_type: 'image/jpeg', data: small } });
+  }
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.9 } })
+  });
+  if (!r.ok) throw new Error('IA : erreur ' + r.status);
+  const j = await r.json();
+  const txt = j.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
+  const data = JSON.parse(txt);
+  const out = {};
+  for (const n of nets) if (typeof data[n] === 'string') out[n] = data[n];
+  return out;
+}
+async function shrink(blob) {
+  const img = await loadImg(URL.createObjectURL(blob));
+  const c = document.createElement('canvas'); c.width = 640; c.height = 640 * img.naturalHeight / img.naturalWidth;
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.8).split(',')[1];
+}
+
+// ---------- Résultat ----------
+function fileFor(net, blob, i) { const f = NETS[net].fmt; return new File([blob], `${brand}-${f}-${i + 1}.jpg`, { type: 'image/jpeg' }); }
+function filesFor(net) {
+  if (!outputs) return [];
+  const imgs = outputs[NETS[net].fmt].map((b, i) => fileFor(net, b, i));
+  return [...imgs, ...outputs.videos];
+}
+function drawNets(caps) {
+  const box = $('nets'); box.innerHTML = '';
+  for (const n of BRANDS[brand].nets) {
+    const N = NETS[n];
+    const d = document.createElement('div'); d.className = 'net';
+    d.innerHTML = `<div class="net-h"><strong></strong><span class="tag"></span></div><div class="previews"></div>
+      <textarea aria-label="Légende"></textarea><div class="count"></div><div class="btns"></div>`;
+    d.querySelector('strong').textContent = N.name;
+    const tag = d.querySelector('.tag');
+    const btns = d.querySelector('.btns');
+    if (N.auto) {
+      tag.textContent = 'automatique';
+      const lab = document.createElement('label'); lab.className = 'check';
+      lab.innerHTML = `<input type="checkbox" checked data-net="${n}"> Inclure dans la publication automatique`;
+      btns.append(lab);
+    } else {
+      tag.textContent = 'via partage'; tag.classList.add('manual');
+      const s = document.createElement('button'); s.className = 'primary'; s.textContent = '📤 Partager vers ' + N.name;
+      s.onclick = () => shareTo(n, ta.value);
+      btns.append(s);
+    }
+    const cp = document.createElement('button'); cp.className = 'ghost'; cp.textContent = 'Copier le texte';
+    cp.onclick = () => copy(ta.value);
+    btns.append(cp);
+    const pv = d.querySelector('.previews');
+    (outputs[N.fmt] || []).forEach(b => { const i = document.createElement('img'); i.src = URL.createObjectURL(b); i.alt = ''; pv.append(i); });
+    outputs.videos.forEach(v => { const vv = document.createElement('video'); vv.src = URL.createObjectURL(v); vv.muted = true; vv.style.height = '110px'; vv.style.borderRadius = '8px'; pv.append(vv); });
+    const ta = d.querySelector('textarea'); ta.value = caps[n] || ''; ta.dataset.net = n;
+    const cnt = d.querySelector('.count');
+    const upd = () => { cnt.textContent = ta.value.length + (N.max ? ' / ' + N.max : '') + ' caractères'; cnt.classList.toggle('over', !!N.max && ta.value.length > N.max); };
+    ta.oninput = upd; upd();
+    box.append(d);
+  }
+  $('result').classList.remove('hidden');
+  const anyAuto = BRANDS[brand].nets.some(n => NETS[n].auto);
+  $('bar').classList.toggle('hidden', !anyAuto);
+  msg($('pubMsg'), '', '');
+}
+
+async function copy(t) {
+  try { await navigator.clipboard.writeText(t); toast('Texte copié'); return true; } catch { toast('Copie impossible, sélectionne le texte'); return false; }
+}
+
+async function shareTo(net, text) {
+  const files = filesFor(net);
+  await copy(text);
+  const data = { text, files };
+  try {
+    if (navigator.canShare && navigator.canShare(data)) { await navigator.share(data); return; }
+    if (navigator.share) { await navigator.share({ text }); toast('Ajoute la photo depuis ta galerie'); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  // Secours ordinateur : téléchargement des fichiers
+  files.forEach(f => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); });
+  toast('Fichiers téléchargés, texte copié');
+}
+
+// ---------- Publication automatique (Make) ----------
+async function publish() {
+  const hook = store.get('hook');
+  if (!hook) { $('settings').showModal(); toast('Ajoute d\'abord l\'adresse du webhook Make'); return; }
+  const chosen = [...document.querySelectorAll('input[data-net]:checked')].map(i => i.dataset.net);
+  if (!chosen.length) { msg($('pubMsg'), 'err', 'Coche au moins un réseau.'); return; }
+  const tooBig = outputs.videos.find(v => v.size > 5 * 1024 * 1024);
+  if (tooBig) { msg($('pubMsg'), 'err', 'Vidéo de plus de 5 Mo : l\'offre gratuite de Make la refusera. Utilise le partage ou une vidéo plus courte.'); return; }
+  const fd = new FormData();
+  fd.append('brand', brand);
+  fd.append('brand_name', BRANDS[brand].name);
+  fd.append('pillar', $('pillar').value);
+  fd.append('networks', chosen.join(','));
+  fd.append('media_type', outputs.videos.length && !outputs.square.length ? 'video' : 'image');
+  fd.append('image_count', outputs.square.length);
+  for (const ta of document.querySelectorAll('#nets textarea')) fd.append('caption_' + ta.dataset.net, ta.value);
+  for (const f of ['square', 'portrait', 'story']) outputs[f].forEach((b, i) => fd.append(i ? `${f}_${i + 1}` : f, b, `${brand}-${f}-${i + 1}.jpg`));
+  outputs.videos.forEach((v, i) => fd.append(i ? `video_${i + 1}` : 'video', v, v.name || `video-${i + 1}.mp4`));
+  const btn = $('publish'); btn.disabled = true; btn.textContent = 'Envoi en cours…';
+  msg($('pubMsg'), 'info', 'Envoi à Make…');
+  try {
+    const r = await fetch(hook, { method: 'POST', body: fd });
+    const t = await r.text();
+    if (r.ok) msg($('pubMsg'), 'ok', '✅ Envoyé ! Publication en cours sur : ' + chosen.map(n => NETS[n].name).join(', ') + (t && t !== 'Accepted' ? ' (' + t.slice(0, 120) + ')' : ''));
+    else msg($('pubMsg'), 'err', 'Make a répondu ' + r.status + ' : ' + t.slice(0, 160));
+  } catch (e) {
+    msg($('pubMsg'), 'err', 'Pas de réponse lisible de Make. Vérifie dans Make avant de renvoyer, pour éviter un doublon.');
+  }
+  btn.disabled = false; btn.textContent = '🚀 Publier automatiquement';
+}
+
+// ---------- Préparer ----------
+async function prepare() {
+  if (!media.length) { msg($('prepMsg'), 'err', 'Ajoute au moins une photo ou vidéo.'); return; }
+  const btn = $('prepare'); btn.disabled = true; btn.textContent = 'Préparation…';
+  msg($('prepMsg'), 'info', 'Recadrage des photos…');
+  try {
+    outputs = await buildOutputs();
+    let caps = templateCaptions();
+    if (store.get('gkey')) {
+      msg($('prepMsg'), 'info', 'L\'IA écrit les légendes…');
+      try { caps = { ...caps, ...(await aiCaptions(outputs)) }; msg($('prepMsg'), '', ''); }
+      catch (e) { msg($('prepMsg'), 'err', 'IA indisponible (' + e.message + '), légendes du guide utilisées.'); }
+    } else msg($('prepMsg'), '', '');
+    drawNets(caps);
+    $('result').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) { msg($('prepMsg'), 'err', 'Erreur : ' + e.message); }
+  btn.disabled = false; btn.textContent = '✨ Préparer le post';
+}
+
+// ---------- Réglages ----------
+function openSettings() { $('hook').value = store.get('hook'); $('gkey').value = store.get('gkey'); $('gmodel').value = store.get('gmodel', 'gemini-2.5-flash'); $('settings').showModal(); }
+$('openSettings').onclick = openSettings;
+$('closeSettings').onclick = () => $('settings').close();
+$('saveSettings').onclick = () => {
+  const h = $('hook').value.trim();
+  if (h && !/^https:\/\//.test(h)) { toast('L\'adresse doit commencer par https://'); return; }
+  store.set('hook', h); store.set('gkey', $('gkey').value.trim()); store.set('gmodel', $('gmodel').value.trim());
+  $('settings').close(); toast('Réglages enregistrés');
+};
+
+// ---------- Événements ----------
+$('b-perle').onclick = () => setBrand('perle');
+$('b-wbf').onclick = () => setBrand('wbf');
+$('files').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+$('prepare').onclick = prepare;
+$('publish').onclick = publish;
+setBrand(brand);
+
+// Photos reçues via « Partager » depuis la galerie Android
+(async () => {
+  if (!new URLSearchParams(location.search).has('partage') || !('caches' in self)) return;
+  try {
+    const c = await caches.open('diffuser-shared');
+    const meta = await (await c.match('./shared/meta'))?.json();
+    if (meta) {
+      const files = [];
+      for (let i = 0; i < meta.files.length; i++) {
+        const r = await c.match(`./shared/${i}`);
+        if (r) files.push(new File([await r.blob()], meta.files[i].name, { type: meta.files[i].type }));
+      }
+      addFiles(files);
+      if (meta.text) $('about').value = meta.text;
+      for (const k of await c.keys()) await c.delete(k);
+      toast(files.length + ' fichier(s) reçu(s)');
+    }
+  } catch {}
+  history.replaceState(null, '', location.pathname);
+})();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
