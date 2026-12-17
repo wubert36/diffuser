@@ -177,6 +177,8 @@ const PARTNERS = [
   ['@tchinspirit', 'Tchin Spirit (massages)'], ['@nutrinathe', 'Espace Nutrinathe'], ['@yogarbre', 'Yogarbre (Priska)'],
   ['@la.potiniere.des.diablerets', 'La Potinière'], ['@heftisports', 'Hefti Sports'], ['@martin_bitcoiner', 'Martin BTC (vlog Bitcoin)']
 ];
+// Comptes X des partenaires (quand ils diffèrent d'Instagram)
+const PARTNER_X = { '@martin_bitcoiner': '@MartinBitcoiner' };
 const NETS = {
   instagram: { name: 'Instagram', auto: true, fmt: 'portrait' },
   facebook: { name: 'Facebook', auto: true, fmt: 'square' },
@@ -296,8 +298,9 @@ function templateCaptions() {
     discord: `${P.emoji} **${subject}**\n${line}${tagP}\nEt toi, c'est quoi ton coin de nature préféré ? Réponds avec ta photo 👇\n${B.url}`,
     keet: `${opener}\n${line}\n${en}\nPartage ton coin de nature préféré 👇\n${hashtags(3)}`
   };
-  let x = `${opener} ${en.replace('🇬🇧 ', '')}\n${B.site}\n${hashtags(4)}`;
-  if (x.length > 280) x = `${opener}\n${B.site}\n${hashtags(3)}`;
+  const xTag = partner ? ' ' + (PARTNER_X[partner] || partner) : '';
+  let x = `${opener}${xTag} ${en.replace('🇬🇧 ', '')}\n${B.site}\n${hashtags(4)}`;
+  if (x.length > 280) x = `${opener}${xTag}\n${B.site}\n${hashtags(3)}`;
   c.x = x.slice(0, 280);
   return c;
 }
@@ -312,7 +315,7 @@ async function aiCaptions(o) {
     : `Marque : Wanna B Free (WBF), tourisme local et responsable, site wannabfree.app. Mascotte : Luma, robot voyageur arrivé sur Terre, et son compagnon B2Buddy. Slogans : "Voyager, autrement !" et "Découvrir. Rencontrer. Soutenir.". Ton : engagé, inspirant, fun, tutoiement, quelques emojis. Français + 1 à 2 phrases en anglais (🇬🇧). CTA : rejoindre la communauté (Discord, abonnement) ; prestataire ou association : devenir creator ou guardian. Hashtags : toujours #WannaBFree et #PerleDesAlpes ; autres : ${[...B.base, ...P.tags].join(' ')}. Principes : bienveillant, neutre religion/politique, jamais d'incitation à investir en crypto.`;
   const prompt = `${guide}
 Thème : ${P.label}. Sujet donné par le propriétaire : "${$('about').value.trim() || '(décris ce que tu vois sur la photo)'}".
-${$('partner').value ? 'Partenaire à taguer : ' + $('partner').value + '.' : ''}
+${$('partner').value ? 'Partenaire à taguer : ' + $('partner').value + (PARTNER_X[$('partner').value] ? ' (sur X : ' + PARTNER_X[$('partner').value] + ')' : '') + '.' : ''}
 ${$('luma').checked ? 'Luma est narrateur, à la première personne ("B2Buddy et moi...").' : 'Parle au nom de la marque.'}
 Écris une légende par réseau, adaptée à ses codes : ${nets.join(', ')}. Instagram : accroche forte, 10 hashtags max. Facebook : un peu plus conversationnel, lien cliquable. LinkedIn : plus posé et professionnel, 3 à 6 hashtags. Statut WhatsApp : une seule phrase courte + site. X : 280 caractères maximum, hashtags compris. Discord : message communautaire avec une question. Keet : court et chaleureux.
 Réponds uniquement en JSON avec les clés : ${nets.join(', ')}.`;
