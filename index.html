@@ -340,6 +340,18 @@ async function shrink(blob) {
   return c.toDataURL('image/jpeg', 0.8).split(',')[1];
 }
 
+// Réseaux pas encore branchés dans Make, par marque (texte affiché)
+const NOT_READY = {
+  wbf: { facebook: 'Pas encore de page Facebook WBF : bientôt', instagram: 'Bientôt (il faut d\'abord la page Facebook WBF)', discord: 'Bientôt (webhook Discord à ajouter)' }
+};
+// Pour La Perle, Instagram reprend l'URL de la photo publiée sur Facebook : les deux vont ensemble.
+function linkFbIg(cb) {
+  const fb = document.querySelector('input[data-net=facebook]'), ig = document.querySelector('input[data-net=instagram]');
+  if (!fb || !ig || fb.disabled || ig.disabled) return;
+  if (cb === ig && ig.checked && !fb.checked) { fb.checked = true; toast('Facebook coché aussi : Instagram en a besoin'); }
+  if (cb === fb && !fb.checked && ig.checked) { ig.checked = false; toast('Instagram décoché aussi : il passe par Facebook'); }
+}
+
 // ---------- Résultat ----------
 function fileFor(net, blob, i) { const f = NETS[net].fmt; return new File([blob], `${brand}-${f}-${i + 1}.jpg`, { type: 'image/jpeg' }); }
 function filesFor(net) {
@@ -360,7 +372,13 @@ function drawNets(caps) {
     if (N.auto) {
       tag.textContent = 'automatique';
       const lab = document.createElement('label'); lab.className = 'check';
-      lab.innerHTML = `<input type="checkbox" checked data-net="${n}"> Inclure dans la publication automatique`;
+      const soon = (NOT_READY[brand] || {})[n];
+      lab.innerHTML = `<input type="checkbox" data-net="${n}"> <span></span>`;
+      const cb = lab.querySelector('input'), sp = lab.querySelector('span');
+      cb.checked = !soon; cb.disabled = !!soon;
+      sp.textContent = soon || (n === 'instagram' ? 'Inclure (passe par la photo Facebook, qui sera cochée aussi)' : 'Inclure dans la publication automatique');
+      if (soon) { tag.textContent = 'bientôt'; tag.classList.add('manual'); }
+      cb.onchange = () => linkFbIg(cb);
       btns.append(lab);
     } else {
       tag.textContent = 'via partage'; tag.classList.add('manual');
@@ -426,7 +444,7 @@ async function publish() {
   try {
     const r = await fetch(hook, { method: 'POST', body: fd });
     const t = await r.text();
-    if (r.ok) msg($('pubMsg'), 'ok', '✅ Envoyé ! Publication en cours sur : ' + chosen.map(n => NETS[n].name).join(', ') + (t && t !== 'Accepted' ? ' (' + t.slice(0, 120) + ')' : ''));
+    if (r.ok) msg($('pubMsg'), 'ok', '✅ Envoyé ! Publication en cours sur : ' + chosen.map(n => NETS[n].name).join(', ') + (t && !/^(Accepted|\{"ok":true\})$/.test(t.trim()) ? ' (' + t.slice(0, 120) + ')' : ''));
     else msg($('pubMsg'), 'err', 'Make a répondu ' + r.status + ' : ' + t.slice(0, 160));
   } catch (e) {
     msg($('pubMsg'), 'err', 'Pas de réponse lisible de Make. Vérifie dans Make avant de renvoyer, pour éviter un doublon.');
