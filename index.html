@@ -322,20 +322,35 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function gemini(key, body) {
   const pref = store.get('gmodel', 'auto');
   const list = [...new Set([pref !== 'auto' && pref, store.get('gmodel_ok'), ...MODELS].filter(Boolean))];
-  let last = '';
+  const deadline = Date.now() + 45000; // 45 s maximum, ensuite légende de secours
+  let last = 'pas de réponse';
   for (const m of list) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
-      if (r.ok) { store.set('gmodel_ok', m); return r.json(); }
-      last = r.status;
-      if (r.status === 429 || r.status === 503) { await sleep(15000 * (attempt + 1)); continue; } // limite gratuite : on patiente
-      if (r.status === 400 || r.status === 403) { const t = await r.text(); if (/API key|API_KEY|permission/i.test(t)) throw new Error('clé refusée, vérifie-la dans ⚙'); }
-      break; // modèle inconnu : on passe au suivant
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const left = deadline - Date.now();
+      if (left < 3000) throw new Error('trop lent (' + last + ')');
+      aiStatus('IA : modèle ' + m + '…');
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), Math.min(30000, left));
+      let r, txt = '';
+      try {
+        r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: ctl.signal });
+        if (r.ok) { const j = await r.json(); clearTimeout(t); store.set('gmodel_ok', m); return j; }
+        txt = await r.text();
+      } catch (e) { clearTimeout(t); last = e.name === 'AbortError' ? 'délai dépassé' : 'réseau'; break; }
+      clearTimeout(t);
+      let detail = ''; try { detail = JSON.parse(txt).error.message || ''; } catch {}
+      last = r.status + (detail ? ' : ' + detail.slice(0, 120) : '');
+      if (r.status === 401 || (r.status === 400 && /API key/i.test(txt)) || (r.status === 403 && /API key|PERMISSION/i.test(txt)))
+        throw new Error('clé refusée par Google (' + last + '). Vérifie-la dans ⚙');
+      // Quota nul ou épuisé pour ce modèle : on passe tout de suite au suivant
+      if (r.status === 429 && /limit: ?0|exhausted|per day|PerDay/i.test(txt)) break;
+      if ((r.status === 429 || r.status === 503) && attempt === 0) { await sleep(Math.min(8000, deadline - Date.now() - 3000)); continue; }
+      break; // modèle inconnu ou autre erreur : modèle suivant
     }
   }
-  throw new Error('erreur ' + last);
+  throw new Error(last);
 }
+function aiStatus(t) { const el = $('prepMsg').querySelector('.msg'); if (el) el.dataset.ai = t; if (el) el.textContent = el.textContent.split(' — ')[0] + ' — ' + t; }
 async function aiCaptions(o, nPhoto) {
   const key = store.get('gkey'); if (!key) return null;
   const B = BRANDS[brand], P = B.pillars[$('pillar').value];

@@ -1,5 +1,5 @@
 // Service worker : hors ligne minimal + réception des photos partagées depuis la galerie Android.
-const APP = 'diffuser-v8';
+const APP = 'diffuser-v9';
 const SHARED = 'diffuser-shared';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'logo-perle.png', 'logo-wbf.png'];
 
