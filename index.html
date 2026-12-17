@@ -602,7 +602,10 @@ function setMode(m) {
   $('result').classList.add('hidden'); $('bar').classList.add('hidden');
 }
 $('m-now').onclick = () => setMode('now');
-$('m-queue').onclick = () => setMode('queue');
+// Réserve désactivée tant que la file n'est pas prête côté Make.
+const QUEUE_READY = false;
+$('m-queue').onclick = () => QUEUE_READY ? setMode('queue') : toast('Réserve bientôt disponible : branchement Make en cours');
+if (!QUEUE_READY) { $('m-queue').style.opacity = '.5'; $('m-queue').querySelector('span').textContent = 'Bientôt disponible (branchement en cours)'; }
 $('b-perle').onclick = () => setBrand('perle');
 $('b-wbf').onclick = () => setBrand('wbf');
 $('files').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
