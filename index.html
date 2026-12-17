@@ -511,7 +511,12 @@ setBrand(brand);
   history.replaceState(null, '', location.pathname);
 })();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  // sw.js toujours revérifié ; à chaque nouvelle version, la page se recharge une fois d'elle-même.
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  let had = !!navigator.serviceWorker.controller, done = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !done) { done = true; location.reload(); } had = true; });
+}
 }
 </script>
 </body>

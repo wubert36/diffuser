@@ -1,5 +1,5 @@
 // Service worker : hors ligne minimal + réception des photos partagées depuis la galerie Android.
-const APP = 'diffuser-v3';
+const APP = 'diffuser-v4';
 const SHARED = 'diffuser-shared';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'logo-perle.png', 'logo-wbf.png'];
 
@@ -21,7 +21,7 @@ self.addEventListener('fetch', e => {
   }
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   // Réseau d'abord (pour recevoir les mises à jour), cache en secours.
-  e.respondWith(fetch(e.request).then(r => {
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
     const copy = r.clone();
     caches.open(APP).then(c => c.put(e.request, copy));
     return r;
