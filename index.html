@@ -603,7 +603,7 @@ function setMode(m) {
 }
 $('m-now').onclick = () => setMode('now');
 // Réserve désactivée tant que la file n'est pas prête côté Make.
-const QUEUE_READY = false;
+const QUEUE_READY = true;
 $('m-queue').onclick = () => QUEUE_READY ? setMode('queue') : toast('Réserve bientôt disponible : branchement Make en cours');
 if (!QUEUE_READY) { $('m-queue').style.opacity = '.5'; $('m-queue').querySelector('span').textContent = 'Bientôt disponible (branchement en cours)'; }
 $('b-perle').onclick = () => setBrand('perle');
