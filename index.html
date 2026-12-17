@@ -54,6 +54,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));z-index:5}
 .bar div{max-width:720px;margin:0 auto}
 .hidden{display:none!important}
+.post summary{display:flex;gap:10px;align-items:center;cursor:pointer;font-weight:600;list-style:none}
+.post summary img{width:64px;height:64px;object-fit:cover;border-radius:8px}
+.post textarea{margin-top:8px}
+.post .lbl{font-size:13px;font-weight:600;margin-top:10px;color:var(--main)}
 .msg{padding:10px 12px;border-radius:10px;margin-top:10px;font-size:14px}
 .msg.ok{background:#e6f4ea;color:#1e5b31}.msg.err{background:#fdecec;color:#a51d1d}.msg.info{background:var(--soft);color:var(--main)}
 dialog{border:0;border-radius:16px;max-width:560px;width:calc(100% - 24px);padding:18px}
@@ -90,6 +94,11 @@ small{display:block;font-size:13px;opacity:.75;margin-top:4px}
     <label class="drop" for="files">📷 Choisir des photos ou vidéos<input type="file" id="files" accept="image/*,video/*" multiple></label>
     <div class="thumbs" id="thumbs"></div>
     <label class="check"><input type="checkbox" id="brandOverlay" checked> Ajouter le logo et le site sur les photos</label>
+    <label>Quand publier ?</label>
+    <div class="brands">
+      <button class="brand" id="m-now" aria-pressed="true"><b>Maintenant</b><span>Un seul post avec toutes les photos</span></button>
+      <button class="brand" id="m-queue" aria-pressed="false"><b>Réserve</b><span>Une photo = un post, publié 2 à 3 fois par semaine</span></button>
+    </div>
   </section>
 
   <button class="primary" id="prepare">✨ Préparer le post</button>
@@ -114,8 +123,8 @@ small{display:block;font-size:13px;opacity:.75;margin-top:4px}
   <label for="gkey">Clé IA Gemini (optionnel, gratuite)</label>
   <input type="password" id="gkey" placeholder="AIza..." autocomplete="off">
   <small>Avec une clé, les légendes sont écrites par l'IA à partir de tes photos. Sans clé, l'app utilise les modèles du guide de marque. Clé gratuite sur aistudio.google.com.</small>
-  <label for="gmodel">Modèle Gemini</label>
-  <input type="text" id="gmodel" value="gemini-2.5-flash">
+  <label for="gmodel">Modèle Gemini (laisser « auto »)</label>
+  <input type="text" id="gmodel" value="auto">
   <div class="btns"><button class="ghost" id="closeSettings">Fermer</button><button class="primary" id="saveSettings">Enregistrer</button></div>
 </dialog>
 
@@ -194,6 +203,8 @@ const FORMATS = { square: [1080, 1080], portrait: [1080, 1350], story: [1080, 19
 let brand = store.get('brand', 'perle');
 let media = []; // {file, url, kind}
 let outputs = null; // {square:[Blob], portrait:[...], story:[...], videos:[File]}
+let mode = 'now';    // 'now' : un post ; 'queue' : une photo = un post, mis en réserve
+let queue = [];      // [{outputs, caps}] en mode réserve
 const logos = {};
 for (const k in BRANDS) { const i = new Image(); i.src = BRANDS[k].logo; logos[k] = i; }
 
@@ -305,16 +316,35 @@ function templateCaptions() {
   return c;
 }
 
-async function aiCaptions(o) {
+// Modèles gratuits essayés dans l'ordre (le premier qui répond est retenu sur ce téléphone).
+const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest', 'gemini-3-flash-preview', 'gemini-2.5-flash'];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function gemini(key, body) {
+  const pref = store.get('gmodel', 'auto');
+  const list = [...new Set([pref !== 'auto' && pref, store.get('gmodel_ok'), ...MODELS].filter(Boolean))];
+  let last = '';
+  for (const m of list) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(key)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (r.ok) { store.set('gmodel_ok', m); return r.json(); }
+      last = r.status;
+      if (r.status === 429 || r.status === 503) { await sleep(15000 * (attempt + 1)); continue; } // limite gratuite : on patiente
+      if (r.status === 400 || r.status === 403) { const t = await r.text(); if (/API key|API_KEY|permission/i.test(t)) throw new Error('clé refusée, vérifie-la dans ⚙'); }
+      break; // modèle inconnu : on passe au suivant
+    }
+  }
+  throw new Error('erreur ' + last);
+}
+async function aiCaptions(o, nPhoto) {
   const key = store.get('gkey'); if (!key) return null;
-  const model = store.get('gmodel', 'gemini-2.5-flash') || 'gemini-2.5-flash';
   const B = BRANDS[brand], P = B.pillars[$('pillar').value];
   const nets = B.nets;
   const guide = brand === 'perle'
     ? `Marque : La Perle des Alpes, appartement de vacances aux Mosses (Alpes vaudoises), site perledesalpes.ch. Ton : fun, léger, humour, touche élégante cocon. Tutoiement. Quelques emojis. Légende en français + 1 à 2 phrases en anglais (préfixe 🇬🇧). CTA prioritaire : s'abonner et partager, puis réserver en direct sur perledesalpes.ch (Instagram : "lien en bio"). Hashtags 5 à 10, toujours #PerleDesAlpes #LesMosses et #WannaBFree, presque toujours #SwissBTCPay ; autres possibles : ${P.tags.join(' ')}. Principes : bienveillant, neutre religion/politique, jamais d'incitation à investir en crypto, pas d'adresse exacte, ne jamais critiquer de concurrent.`
     : `Marque : Wanna B Free (WBF), tourisme local et responsable, site wannabfree.app. Mascotte : Luma, robot voyageur arrivé sur Terre, et son compagnon B2Buddy. Slogans : "Voyager, autrement !" et "Découvrir. Rencontrer. Soutenir.". Ton : engagé, inspirant, fun, tutoiement, quelques emojis. Français + 1 à 2 phrases en anglais (🇬🇧). CTA : rejoindre la communauté (Discord, abonnement) ; prestataire ou association : devenir creator ou guardian. Hashtags : toujours #WannaBFree et #PerleDesAlpes ; autres : ${[...B.base, ...P.tags].join(' ')}. Principes : bienveillant, neutre religion/politique, jamais d'incitation à investir en crypto.`;
   const prompt = `${guide}
-Thème : ${P.label}. Sujet donné par le propriétaire : "${$('about').value.trim() || '(décris ce que tu vois sur la photo)'}".
+Thème : ${P.label}. Sujet donné par le propriétaire : "${$('about').value.trim() || '(décris ce que tu vois sur la photo)'}".${nPhoto ? ' Ce post fait partie d\'une série : appuie-toi surtout sur ce que montre CETTE photo pour que chaque texte soit unique.' : ''}
 ${$('partner').value ? 'Partenaire à taguer : ' + $('partner').value + (PARTNER_X[$('partner').value] ? ' (sur X : ' + PARTNER_X[$('partner').value] + ')' : '') + '.' : ''}
 ${$('luma').checked ? 'Luma est narrateur, à la première personne ("B2Buddy et moi...").' : 'Parle au nom de la marque.'}
 Écris une légende par réseau, adaptée à ses codes : ${nets.join(', ')}. Instagram : accroche forte, 10 hashtags max. Facebook : un peu plus conversationnel, lien cliquable. LinkedIn : plus posé et professionnel, 3 à 6 hashtags. Statut WhatsApp : une seule phrase courte + site. X : 280 caractères maximum, hashtags compris. Discord : message communautaire avec une question. Keet : court et chaleureux.
@@ -324,14 +354,9 @@ Réponds uniquement en JSON avec les clés : ${nets.join(', ')}.`;
     const small = await shrink(o.square[0]);
     parts.push({ inline_data: { mime_type: 'image/jpeg', data: small } });
   }
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.9 } })
-  });
-  if (!r.ok) throw new Error('IA : erreur ' + r.status);
-  const j = await r.json();
+  const j = await gemini(key, { contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.9 } });
   const txt = j.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
-  const data = JSON.parse(txt);
+  const data = JSON.parse(txt.replace(/^```(json)?|```$/g, '').trim());
   const out = {};
   for (const n of nets) if (typeof data[n] === 'string') out[n] = data[n];
   return out;
@@ -407,6 +432,41 @@ function drawNets(caps) {
   msg($('pubMsg'), '', '');
 }
 
+function netChecks(box) {
+  for (const n of BRANDS[brand].nets.filter(n => NETS[n].auto)) {
+    const soon = (NOT_READY[brand] || {})[n];
+    const lab = document.createElement('label'); lab.className = 'check';
+    lab.innerHTML = `<input type="checkbox" data-net="${n}"> <span></span>`;
+    const cb = lab.querySelector('input'); cb.checked = !soon; cb.disabled = !!soon;
+    lab.querySelector('span').textContent = NETS[n].name + (soon ? ' : ' + soon : '');
+    cb.onchange = () => linkFbIg(cb);
+    box.append(lab);
+  }
+}
+function drawQueue() {
+  const box = $('nets'); box.innerHTML = '';
+  const info = document.createElement('p'); info.style.margin = '0';
+  info.textContent = `${queue.length} post(s) prêts. Make les publiera un par un, 2 à 3 fois par semaine. Réseaux :`;
+  box.append(info); netChecks(box);
+  const autos = BRANDS[brand].nets.filter(n => NETS[n].auto && !(NOT_READY[brand] || {})[n]);
+  queue.forEach((q, k) => {
+    const d = document.createElement('details'); d.className = 'net post';
+    const sm = document.createElement('summary');
+    const im = document.createElement('img'); im.src = URL.createObjectURL(q.outputs.square[0] || q.outputs.portrait[0]); im.alt = '';
+    const t = document.createElement('span'); t.textContent = `Post ${k + 1} : ` + (q.caps.instagram || q.caps.linkedin || '').split('\n')[0].slice(0, 60);
+    sm.append(im, t); d.append(sm);
+    for (const n of autos) {
+      const l = document.createElement('div'); l.className = 'lbl'; l.textContent = NETS[n].name;
+      const ta = document.createElement('textarea'); ta.value = q.caps[n] || '';
+      ta.oninput = () => { q.caps[n] = ta.value; };
+      d.append(l, ta);
+    }
+    box.append(d);
+  });
+  $('result').classList.remove('hidden'); $('bar').classList.remove('hidden');
+  $('publish').textContent = '🗓️ Ajouter à la réserve'; msg($('pubMsg'), '', '');
+}
+
 async function copy(t) {
   try { await navigator.clipboard.writeText(t); toast('Texte copié'); return true; } catch { toast('Copie impossible, sélectionne le texte'); return false; }
 }
@@ -430,9 +490,11 @@ async function publish() {
   if (!hook) { $('settings').showModal(); toast('Ajoute d\'abord l\'adresse du webhook Make'); return; }
   const chosen = [...document.querySelectorAll('input[data-net]:checked')].map(i => i.dataset.net);
   if (!chosen.length) { msg($('pubMsg'), 'err', 'Coche au moins un réseau.'); return; }
+  if (mode === 'queue') return publishQueue(hook, chosen);
   const tooBig = outputs.videos.find(v => v.size > 5 * 1024 * 1024);
   if (tooBig) { msg($('pubMsg'), 'err', 'Vidéo de plus de 5 Mo : l\'offre gratuite de Make la refusera. Utilise le partage ou une vidéo plus courte.'); return; }
   const fd = new FormData();
+  fd.append('mode', 'now');
   fd.append('brand', brand);
   fd.append('brand_name', BRANDS[brand].name);
   fd.append('pillar', $('pillar').value);
@@ -447,12 +509,38 @@ async function publish() {
   try {
     const r = await fetch(hook, { method: 'POST', body: fd });
     const t = await r.text();
-    if (r.ok) msg($('pubMsg'), 'ok', '✅ Envoyé ! Publication en cours sur : ' + chosen.map(n => NETS[n].name).join(', ') + (t && !/^(Accepted|\{"ok":true\})$/.test(t.trim()) ? ' (' + t.slice(0, 120) + ')' : ''));
+    if (r.ok) msg($('pubMsg'), 'ok', '✅ Envoyé ! Publication en cours sur : ' + chosen.map(n => NETS[n].name).join(', ') + (t && !/^(Accepted|\{"ok":true.*\})$/.test(t.trim()) ? ' (' + t.slice(0, 120) + ')' : ''));
     else msg($('pubMsg'), 'err', 'Make a répondu ' + r.status + ' : ' + t.slice(0, 160));
   } catch (e) {
     msg($('pubMsg'), 'err', 'Pas de réponse lisible de Make. Vérifie dans Make avant de renvoyer, pour éviter un doublon.');
   }
   btn.disabled = false; btn.textContent = '🚀 Publier automatiquement';
+}
+
+function formFor(o, caps, chosen, k, total) {
+  const fd = new FormData();
+  fd.append('mode', 'queue'); fd.append('post_index', k + 1); fd.append('post_total', total);
+  fd.append('brand', brand); fd.append('brand_name', BRANDS[brand].name);
+  fd.append('pillar', $('pillar').value); fd.append('networks', chosen.join(','));
+  fd.append('media_type', 'image'); fd.append('image_count', 1);
+  for (const n of BRANDS[brand].nets) fd.append('caption_' + n, caps[n] || '');
+  for (const f of ['square', 'portrait', 'story']) fd.append(f, o[f][0], `${brand}-${f}-${k + 1}.jpg`);
+  return fd;
+}
+async function publishQueue(hook, chosen) {
+  const btn = $('publish'); btn.disabled = true;
+  let ok = 0;
+  for (let k = 0; k < queue.length; k++) {
+    if (queue[k].sent) { ok++; continue; }
+    btn.textContent = `Envoi ${k + 1} / ${queue.length}…`;
+    try {
+      const r = await fetch(hook, { method: 'POST', body: formFor(queue[k].outputs, queue[k].caps, chosen, k, queue.length) });
+      if (!r.ok) { msg($('pubMsg'), 'err', `Post ${k + 1} : Make a répondu ${r.status}. Les posts suivants n'ont pas été envoyés ; touche à nouveau le bouton pour reprendre.`); break; }
+      queue[k].sent = true; ok++;
+    } catch { msg($('pubMsg'), 'err', `Post ${k + 1} : pas de réponse de Make. Vérifie dans Make avant de reprendre, pour éviter un doublon.`); break; }
+  }
+  if (ok === queue.length) msg($('pubMsg'), 'ok', `✅ ${ok} post(s) ajoutés à la réserve. Ils partiront 2 à 3 fois par semaine.`);
+  btn.disabled = false; btn.textContent = '🗓️ Ajouter à la réserve';
 }
 
 // ---------- Préparer ----------
@@ -461,6 +549,8 @@ async function prepare() {
   const btn = $('prepare'); btn.disabled = true; btn.textContent = 'Préparation…';
   msg($('prepMsg'), 'info', 'Recadrage des photos…');
   try {
+    if (mode === 'queue') { await prepareQueue(); return; }
+    $('publish').textContent = '🚀 Publier automatiquement';
     outputs = await buildOutputs();
     let caps = templateCaptions();
     if (store.get('gkey')) {
@@ -471,21 +561,48 @@ async function prepare() {
     drawNets(caps);
     $('result').scrollIntoView({ behavior: 'smooth' });
   } catch (e) { msg($('prepMsg'), 'err', 'Erreur : ' + e.message); }
-  btn.disabled = false; btn.textContent = '✨ Préparer le post';
+  finally { btn.disabled = false; btn.textContent = mode === 'queue' ? '✨ Préparer la réserve' : '✨ Préparer le post'; }
+}
+async function prepareQueue() {
+  const photos = media.filter(m => m.kind === 'image');
+  if (!photos.length) { msg($('prepMsg'), 'err', 'La réserve fonctionne avec des photos. Pour une vidéo, choisis « Maintenant ».'); return; }
+  const ov = $('brandOverlay').checked, hasKey = !!store.get('gkey');
+  queue = []; let aiFail = '';
+  for (let k = 0; k < photos.length; k++) {
+    msg($('prepMsg'), 'info', `Photo ${k + 1} / ${photos.length} : ${hasKey ? 'recadrage et légendes par l\'IA' : 'recadrage'}…` + (hasKey && photos.length > 4 ? ' (l\'offre gratuite impose une petite pause entre les photos)' : ''));
+    const img = await loadImg(photos[k].url);
+    const o = { square: [await render(img, 'square', ov)], portrait: [await render(img, 'portrait', ov)], story: [await render(img, 'story', ov)], videos: [] };
+    let caps = templateCaptions();
+    if (hasKey && !aiFail) {
+      if (k) await sleep(12500); // 5 requêtes par minute au maximum en gratuit
+      try { caps = { ...caps, ...(await aiCaptions(o, true)) }; } catch (e) { aiFail = e.message; }
+    }
+    queue.push({ outputs: o, caps });
+  }
+  msg($('prepMsg'), aiFail ? 'err' : '', aiFail ? 'IA indisponible (' + aiFail + '), légendes du guide utilisées pour la suite.' : '');
+  drawQueue();
+  $('result').scrollIntoView({ behavior: 'smooth' });
 }
 
 // ---------- Réglages ----------
-function openSettings() { $('hook').value = store.get('hook'); $('gkey').value = store.get('gkey'); $('gmodel').value = store.get('gmodel', 'gemini-2.5-flash'); $('settings').showModal(); }
+function openSettings() { $('hook').value = store.get('hook'); $('gkey').value = store.get('gkey'); $('gmodel').value = store.get('gmodel', 'auto'); $('settings').showModal(); }
 $('openSettings').onclick = openSettings;
 $('closeSettings').onclick = () => $('settings').close();
 $('saveSettings').onclick = () => {
   const h = $('hook').value.trim();
   if (h && !/^https:\/\//.test(h)) { toast('L\'adresse doit commencer par https://'); return; }
-  store.set('hook', h); store.set('gkey', $('gkey').value.trim()); store.set('gmodel', $('gmodel').value.trim());
+  store.set('hook', h); store.set('gkey', $('gkey').value.trim()); store.set('gmodel', $('gmodel').value.trim() || 'auto'); store.set('gmodel_ok', '');
   $('settings').close(); toast('Réglages enregistrés');
 };
 
 // ---------- Événements ----------
+function setMode(m) {
+  mode = m; $('m-now').setAttribute('aria-pressed', m === 'now'); $('m-queue').setAttribute('aria-pressed', m === 'queue');
+  $('prepare').textContent = m === 'queue' ? '✨ Préparer la réserve' : '✨ Préparer le post';
+  $('result').classList.add('hidden'); $('bar').classList.add('hidden');
+}
+$('m-now').onclick = () => setMode('now');
+$('m-queue').onclick = () => setMode('queue');
 $('b-perle').onclick = () => setBrand('perle');
 $('b-wbf').onclick = () => setBrand('wbf');
 $('files').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
