@@ -54,6 +54,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));z-index:5}
 .bar div{max-width:720px;margin:0 auto}
 .hidden{display:none!important}
+.relay textarea{min-height:90px;opacity:.85}
 .post summary{display:flex;gap:10px;align-items:center;cursor:pointer;font-weight:600;list-style:none}
 .post summary img{width:64px;height:64px;object-fit:cover;border-radius:8px}
 .post textarea{margin-top:8px}
@@ -86,6 +87,9 @@ small{display:block;font-size:13px;opacity:.75;margin-top:4px}
     <select id="partner"></select>
     <label for="about">De quoi parle le post ? (une phrase suffit)</label>
     <input type="text" id="about" placeholder="ex. coucher de soleil sur Les Mosses depuis le balcon">
+    <label for="tags">Comptes tagués (ajoutés automatiquement, modifiables)</label>
+    <input type="text" id="tags" placeholder="@lesmosses @heftisports">
+    <label class="check"><input type="checkbox" id="collab" checked> Proposer une collab Instagram aux comptes tagués (le post apparaît aussi chez eux s'ils acceptent)</label>
     <label class="check"><input type="checkbox" id="luma"> Luma raconte (« B2Buddy et moi… »)</label>
   </section>
 
@@ -220,6 +224,7 @@ function setBrand(b) {
   $('pillar').innerHTML = Object.entries(P).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('');
   $('partner').innerHTML = PARTNERS.map(([v, n]) => `<option value="${v}">${n}${v ? ' ' + v : ''}</option>`).join('');
   $('result').classList.add('hidden'); $('bar').classList.add('hidden'); outputs = null;
+  if (typeof autoTags === 'function' && $('tags')) autoTags();
 }
 
 // ---------- Médias ----------
@@ -281,6 +286,28 @@ async function buildOutputs() {
   return o;
 }
 
+// ---------- Tags automatiques (taguer = +30 % de likes d'après l'analyse du 18.12) ----------
+const LOCAL_TAGS = { perle: ['@lesmosses'], wbf: ['@lesmosses'] };
+const TAG_RULES = [
+  [/ski|piste|snow|luge|location|v[ée]lo|vtt|bike/i, '@heftisports'],
+  [/massage|d[ée]tente|relax/i, '@tchinspirit'],
+  [/yoga|m[ée]ditation|respiration/i, '@yogarbre'],
+  [/nutrition|olfacto|huile|aromath/i, '@nutrinathe'],
+  [/rando|raquette|accompagnat|sommet|montagne guid/i, '@exosport.ch'],
+  [/g[ée]olog|roche|tourbi[eè]re|faune|flore|sauvage/i, '@nikotille'],
+  [/resto|restaurant|repas|d[iî]ner|gastro|chef|potini[eè]re|diablerets/i, '@la.potiniere.des.diablerets'],
+  [/martin|vlog|short/i, '@martin_bitcoiner']
+];
+let tagsEdited = false;
+function autoTags() {
+  if (tagsEdited) return;
+  const text = $('about').value, sel = $('partner').value;
+  const t = [...(LOCAL_TAGS[brand] || []), sel, ...TAG_RULES.filter(([re]) => re.test(text)).map(r => r[1])].filter(Boolean);
+  $('tags').value = [...new Set(t)].join(' ');
+}
+const getTags = () => [...new Set(($('tags').value.match(/@[\w.]+/g) || []))];
+const partnerTags = () => getTags().filter(t => !(LOCAL_TAGS[brand] || []).includes(t));
+
 // ---------- Légendes ----------
 const pick = a => a[Math.floor(Math.random() * a.length)];
 function hashtags(n, extra = []) {
@@ -289,6 +316,10 @@ function hashtags(n, extra = []) {
   const list = [...new Set([...B.base, B.always, ...extra, ...P.tags].filter(t => t && t !== B.cross))];
   return [...list.slice(0, n - 1), B.cross].join(' ');
 }
+const QUESTIONS = {
+  perle: ['Et toi, tu viendrais plutôt pour la neige ou pour le calme ? ❄️', 'Team chocolat chaud ou team vin chaud ? ☕', 'Tu connais Les Mosses ? Dis-nous ton coin préféré 👇', 'Avec qui tu partagerais cette vue ? Tague-le 👇', 'Ski, raquettes ou canapé ? Avoue 😄'],
+  wbf: ['Et toi, c\'est quoi voyager autrement ? 👇', 'Quel acteur local mériterait d\'être connu ? Tague-le 👇', 'Tu soutiens qui près de chez toi ? 💚']
+};
 function templateCaptions() {
   const B = BRANDS[brand], P = B.pillars[$('pillar').value];
   const about = $('about').value.trim();
@@ -297,19 +328,23 @@ function templateCaptions() {
   const subject = about ? about.charAt(0).toUpperCase() + about.slice(1) : P.lines[0];
   const opener = luma ? `B2Buddy et moi avons découvert ça : ${about || 'un coin magique'} ${P.emoji}` : `${subject} ${P.emoji}`;
   const line = pick(P.lines.filter(l => l !== subject));
-  const tagP = partner ? `\nMerci ${partner} 🙌` : '';
+  const tags = getTags(), pTags = partnerTags();
+  const tagP = tags.length ? `\n📍 ${tags.join(' ')}` : '';
   const en = `🇬🇧 ${P.en}`;
-  const long = (cta, n) => `${opener}\n${line}${tagP}\n\n${en}\n\n${cta}\n\n${hashtags(n)}`;
+  const q = pick(QUESTIONS[brand]);
+  // Légende courte + question ; l'offre ou la réservation seulement 1 fois sur 5 (elles font moins de likes)
+  const offer = Math.random() < 0.2;
+  const long = (cta, n) => `${opener}\n${q}${tagP}\n\n${en}${offer ? '\n\n' + cta : ''}\n\n${hashtags(n)}`;
   const short = `${opener} ${B.site}`;
   const c = {
-    instagram: long(B.cta.instagram, 10),
-    facebook: long(B.cta.facebook, 8),
-    linkedin: `${opener}\n\n${line}${tagP}\n\n${en}\n\n${B.cta.linkedin}\n\n${hashtags(6)}`,
+    instagram: long(B.cta.instagram, 8),
+    facebook: long(B.cta.facebook, 6),
+    linkedin: `${opener}\n\n${line}${tagP}\n\n${en}\n\n${B.cta.linkedin}\n\n${hashtags(5)}`,
     whatsapp: `${short} ✨`,
     discord: `${P.emoji} **${subject}**\n${line}${tagP}\nEt toi, c'est quoi ton coin de nature préféré ? Réponds avec ta photo 👇\n${B.url}`,
     keet: `${opener}\n${line}\n${en}\nPartage ton coin de nature préféré 👇\n${hashtags(3)}`
   };
-  const xTag = partner ? ' ' + (PARTNER_X[partner] || partner) : '';
+  const xTag = pTags.filter(t => PARTNER_X[t]).map(t => ' ' + PARTNER_X[t]).join('');
   let x = `${opener}${xTag} ${en.replace('🇬🇧 ', '')}\n${B.site}\n${hashtags(4)}`;
   if (x.length > 280) x = `${opener}${xTag}\n${B.site}\n${hashtags(3)}`;
   c.x = x.slice(0, 280);
@@ -363,7 +398,9 @@ async function aiCaptions(o, nPhoto) {
 Thème : ${P.label}. Sujet donné par le propriétaire : "${$('about').value.trim() || '(décris ce que tu vois sur la photo)'}".${nPhoto ? ' Ce post fait partie d\'une série : appuie-toi surtout sur ce que montre CETTE photo pour que chaque texte soit unique.' : ''}
 ${$('partner').value ? 'Partenaire à taguer : ' + $('partner').value + (PARTNER_X[$('partner').value] ? ' (sur X : ' + PARTNER_X[$('partner').value] + ')' : '') + '.' : ''}
 ${$('luma').checked ? 'Luma est narrateur, à la première personne ("B2Buddy et moi...").' : 'Parle au nom de la marque.'}
-Écris une légende par réseau, adaptée à ses codes : ${nets.join(', ')}. Instagram : accroche forte, 10 hashtags max. Facebook : un peu plus conversationnel, lien cliquable. LinkedIn : plus posé et professionnel, 3 à 6 hashtags. Statut WhatsApp : une seule phrase courte + site. X : 280 caractères maximum, hashtags compris. Discord : message communautaire avec une question. Keet : court et chaleureux.
+${getTags().length ? 'Comptes à taguer dans la légende (Instagram, Facebook, LinkedIn) : ' + getTags().join(' ') + '. Sur X, uniquement : ' + (partnerTags().filter(t => PARTNER_X[t]).map(t => PARTNER_X[t]).join(' ') || 'aucun') + '.' : ''}
+RÈGLES D'ENGAGEMENT (issues de l'analyse des posts) : légendes COURTES (2 à 3 lignes avant les hashtags), une question simple qui donne envie de répondre, pas d'offre ni de prix${Math.random() < 0.2 ? ' sauf une courte invitation à réserver en fin de texte' : ''}.
+Écris une légende par réseau, adaptée à ses codes : ${nets.join(', ')}. Instagram : accroche forte, 8 hashtags max. Facebook : un peu plus conversationnel, lien cliquable. LinkedIn : plus posé et professionnel, 3 à 6 hashtags. Statut WhatsApp : une seule phrase courte + site. X : 280 caractères maximum, hashtags compris. Discord : message communautaire avec une question. Keet : court et chaleureux.
 Réponds uniquement en JSON avec les clés : ${nets.join(', ')}.`;
   const parts = [{ text: prompt }];
   if (o.square[0]) {
@@ -437,6 +474,13 @@ function drawNets(caps) {
     (outputs[N.fmt] || []).forEach(b => { const i = document.createElement('img'); i.src = URL.createObjectURL(b); i.alt = ''; pv.append(i); });
     outputs.videos.forEach(v => { const vv = document.createElement('video'); vv.src = URL.createObjectURL(v); vv.muted = true; vv.style.height = '110px'; vv.style.borderRadius = '8px'; pv.append(vv); });
     const ta = d.querySelector('textarea'); ta.value = caps[n] || ''; ta.dataset.net = n;
+    if (n === 'facebook' && BRANDS[brand].nets.includes('instagram')) {
+      // Facebook = relais d'Instagram : même texte, mis à jour tout seul tant qu'on ne le modifie pas
+      d.classList.add('relay'); let own = false;
+      ta.addEventListener('input', () => { own = true; });
+      setTimeout(() => { const ig = document.querySelector('#nets textarea[data-net=instagram]'); if (ig) { ta.value = ig.value.replace('lien en bio', 'https://' + BRANDS[brand].site); ig.addEventListener('input', () => { if (!own) { ta.value = ig.value.replace('lien en bio', 'https://' + BRANDS[brand].site); ta.dispatchEvent(new Event('input')); } }); } }, 0);
+      const t = d.querySelector('strong'); t.textContent = 'Facebook (relais d\'Instagram)';
+    }
     const cnt = d.querySelector('.count');
     const upd = () => { cnt.textContent = ta.value.length + (N.max ? ' / ' + N.max : '') + ' caractères'; cnt.classList.toggle('over', !!N.max && ta.value.length > N.max); };
     ta.oninput = upd; upd();
@@ -483,6 +527,15 @@ function drawQueue() {
   $('publish').textContent = '🗓️ Ajouter à la réserve'; msg($('pubMsg'), '', '');
 }
 
+function showNotify() {
+  if (!partnerTags().length) return;
+  setTimeout(() => {
+    const b = document.createElement('button'); b.className = 'ghost'; b.style.width = '100%'; b.style.marginTop = '8px';
+    b.textContent = '📣 Prévenir les partenaires tagués (WhatsApp)'; b.onclick = notifyPartners;
+    $('pubMsg').append(b);
+  }, 0);
+}
+
 async function copy(t) {
   try { await navigator.clipboard.writeText(t); toast('Texte copié'); return true; } catch { toast('Copie impossible, sélectionne le texte'); return false; }
 }
@@ -515,6 +568,7 @@ async function publish() {
   fd.append('brand_name', BRANDS[brand].name);
   fd.append('pillar', $('pillar').value);
   fd.append('networks', chosen.join(','));
+  appendCollab(fd);
   fd.append('media_type', outputs.videos.length && !outputs.square.length ? 'video' : 'image');
   fd.append('image_count', outputs.square.length);
   for (const ta of document.querySelectorAll('#nets textarea')) fd.append('caption_' + ta.dataset.net, ta.value);
@@ -525,6 +579,7 @@ async function publish() {
   try {
     const r = await fetch(hook, { method: 'POST', body: fd });
     const t = await r.text();
+    if (r.ok) showNotify();
     if (r.ok) msg($('pubMsg'), 'ok', '✅ Envoyé ! Publication en cours sur : ' + chosen.map(n => NETS[n].name).join(', ') + (t && !/^(Accepted|\{"ok":true.*\})$/.test(t.trim()) ? ' (' + t.slice(0, 120) + ')' : ''));
     else msg($('pubMsg'), 'err', 'Make a répondu ' + r.status + ' : ' + t.slice(0, 160));
   } catch (e) {
@@ -533,11 +588,28 @@ async function publish() {
   btn.disabled = false; btn.textContent = '🚀 Publier automatiquement';
 }
 
+// Collab Instagram : jusqu'à 3 comptes (limite Instagram), sans @
+function appendCollab(fd) {
+  const c = $('collab').checked ? getTags().slice(0, 3).map(t => t.slice(1)) : [];
+  fd.append('collaborators', c.join(','));
+  fd.append('tags', getTags().join(' '));
+}
+// Message pour prévenir les partenaires tagués (envoyé par Wubert via WhatsApp)
+async function notifyPartners() {
+  const p = partnerTags();
+  const B = BRANDS[brand];
+  const about = $('about').value.trim() || 'notre dernier post';
+  const text = `Hello ! 😊 On t'a mis en avant dans notre post ${B.name} (${about}). S'il te plaît, n'hésite pas à le liker, le commenter ou le partager en story, ça nous aide beaucoup ! Merci 🙏 ${p.join(' ')}\nInstagram : instagram.com/${brand === 'perle' ? 'perledesalpes' : 'wannabfree'}`;
+  await copy(text);
+  try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  toast('Message copié : colle-le dans WhatsApp');
+}
+
 function formFor(o, caps, chosen, k, total) {
   const fd = new FormData();
   fd.append('mode', 'queue'); fd.append('post_index', k + 1); fd.append('post_total', total);
   fd.append('brand', brand); fd.append('brand_name', BRANDS[brand].name);
-  fd.append('pillar', $('pillar').value); fd.append('networks', chosen.join(','));
+  fd.append('pillar', $('pillar').value); fd.append('networks', chosen.join(',')); appendCollab(fd);
   fd.append('media_type', 'image'); fd.append('image_count', 1);
   for (const n of BRANDS[brand].nets) fd.append('caption_' + n, caps[n] || '');
   for (const f of ['square', 'portrait', 'story']) fd.append(f, o[f][0], `${brand}-${f}-${k + 1}.jpg`);
@@ -555,6 +627,7 @@ async function publishQueue(hook, chosen) {
       queue[k].sent = true; ok++;
     } catch { msg($('pubMsg'), 'err', `Post ${k + 1} : pas de réponse de Make. Vérifie dans Make avant de reprendre, pour éviter un doublon.`); break; }
   }
+  if (ok === queue.length) showNotify();
   if (ok === queue.length) msg($('pubMsg'), 'ok', `✅ ${ok} post(s) ajoutés à la réserve. Ils partiront 2 à 3 fois par semaine.`);
   btn.disabled = false; btn.textContent = '🗓️ Ajouter à la réserve';
 }
@@ -622,6 +695,9 @@ $('m-now').onclick = () => setMode('now');
 const QUEUE_READY = true;
 $('m-queue').onclick = () => QUEUE_READY ? setMode('queue') : toast('Réserve bientôt disponible : branchement Make en cours');
 if (!QUEUE_READY) { $('m-queue').style.opacity = '.5'; $('m-queue').querySelector('span').textContent = 'Bientôt disponible (branchement en cours)'; }
+$('about').addEventListener('input', autoTags);
+$('partner').addEventListener('change', autoTags);
+$('tags').addEventListener('input', () => { tagsEdited = !!$('tags').value.trim(); });
 $('b-perle').onclick = () => setBrand('perle');
 $('b-wbf').onclick = () => setBrand('wbf');
 $('files').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
