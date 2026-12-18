@@ -592,6 +592,9 @@ async function publish() {
 function appendCollab(fd) {
   const c = $('collab').checked ? getTags().slice(0, 3).map(t => t.slice(1)) : [];
   fd.append('collaborators', c.join(','));
+  // Positions décalées pour ne pas superposer les étiquettes sur la photo
+  const pos = [[0.5, 0.5], [0.3, 0.7], [0.7, 0.3]];
+  fd.append('ig_user_tags', c.map((u, i) => JSON.stringify({ username: u, x: pos[i][0], y: pos[i][1] })).join(','));
   fd.append('tags', getTags().join(' '));
 }
 // Message pour prévenir les partenaires tagués (envoyé par Wubert via WhatsApp)
