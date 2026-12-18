@@ -1,7 +1,7 @@
 // Service worker : hors ligne minimal + réception des photos partagées depuis la galerie Android.
-const APP = 'diffuser-v14';
+const APP = 'diffuser-v15';
 const SHARED = 'diffuser-shared';
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'logo-perle.png', 'logo-wbf.png'];
+const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'logo-perle.png', 'logo-wbf.png', 'reel.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(APP).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

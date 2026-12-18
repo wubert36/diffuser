@@ -29,6 +29,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .ghost{background:var(--soft);color:var(--main)}
 .icon{background:transparent;color:#fff;font-size:22px;padding:6px 10px}
 .brands{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#m-reel{grid-column:1/-1}
 .brand{border:2px solid var(--line);background:#fff;color:var(--ink);text-align:left;padding:12px}
 .brand b{display:block;font-size:16px}.brand span{font-size:13px;font-weight:400;opacity:.75}
 .brand[aria-pressed=true]{border-color:var(--main);background:var(--soft)}
@@ -102,6 +103,12 @@ small{display:block;font-size:13px;opacity:.75;margin-top:4px}
     <div class="brands">
       <button class="brand" id="m-now" aria-pressed="true"><b>Maintenant</b><span>Un seul post avec toutes les photos</span></button>
       <button class="brand" id="m-queue" aria-pressed="false"><b>Réserve</b><span>Une photo = un post, publié 2 à 3 fois par semaine</span></button>
+      <button class="brand" id="m-reel" aria-pressed="false"><b>🎬 Reel</b><span>Photos et vidéos montées en vidéo verticale avec musique</span></button>
+    </div>
+    <div id="reelOpts" class="hidden">
+      <label for="music">Musique (créée par l'app, libre de droits)</label>
+      <select id="music"><option value="soft">Douce</option><option value="beat">Rythmée</option><option value="none">Sans musique</option></select>
+      <small>Le titre du reel est ta phrase « De quoi parle le post ». Garde l'écran allumé pendant le montage.</small>
     </div>
   </section>
 
@@ -134,6 +141,7 @@ small{display:block;font-size:13px;opacity:.75;margin-top:4px}
 
 <div id="toast" class="hidden" role="status"></div>
 
+<script src="reel.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -576,7 +584,7 @@ async function publish() {
   fd.append('pillar', $('pillar').value);
   fd.append('networks', chosen.join(','));
   appendCollab(fd);
-  fd.append('media_type', outputs.videos.length && !outputs.square.length ? 'video' : 'image');
+  fd.append('media_type', mode === 'reel' ? 'reel' : outputs.videos.length && !outputs.square.length ? 'video' : 'image');
   fd.append('image_count', outputs.square.length);
   for (const ta of document.querySelectorAll('#nets textarea')) fd.append('caption_' + ta.dataset.net, ta.value);
   for (const f of ['square', 'portrait', 'story']) outputs[f].forEach((b, i) => fd.append(i ? `${f}_${i + 1}` : f, b, `${brand}-${f}-${i + 1}.jpg`));
@@ -645,10 +653,13 @@ async function publishQueue(hook, chosen) {
 // ---------- Préparer ----------
 async function prepare() {
   if (!media.length) { msg($('prepMsg'), 'err', 'Ajoute au moins une photo ou vidéo.'); return; }
+  // L'audio doit démarrer pendant le geste de l'utilisateur
+  let ac = null; if (mode === 'reel') { try { ac = new AudioContext(); } catch {} }
   const btn = $('prepare'); btn.disabled = true; btn.textContent = 'Préparation…';
   msg($('prepMsg'), 'info', 'Recadrage des photos…');
   try {
     if (mode === 'queue') { await prepareQueue(); return; }
+    if (mode === 'reel') { await prepareReel(ac); return; }
     $('publish').textContent = '🚀 Publier automatiquement';
     outputs = await buildOutputs();
     let caps = templateCaptions();
@@ -660,7 +671,32 @@ async function prepare() {
     drawNets(caps);
     $('result').scrollIntoView({ behavior: 'smooth' });
   } catch (e) { msg($('prepMsg'), 'err', 'Erreur : ' + e.message); }
-  finally { btn.disabled = false; btn.textContent = mode === 'queue' ? '✨ Préparer la réserve' : '✨ Préparer le post'; }
+  finally { btn.disabled = false; btn.textContent = prepLabel(); }
+}
+async function prepareReel(ac) {
+  if (!window.Reel) { msg($('prepMsg'), 'err', 'Module Reel non chargé, rouvre l\'app.'); return; }
+  const B = BRANDS[brand];
+  const title = $('about').value.trim();
+  msg($('prepMsg'), 'info', 'Montage du reel… 0 %');
+  const file = await Reel.makeReel({
+    items: media.map(m => ({ kind: m.kind, url: m.url })), title, site: B.site, logo: logos[brand],
+    brandColor: brand === 'perle' ? '#2F5D50' : '#E03131', style: $('music').value, audioContext: ac,
+    onProgress: p => { const el = $('prepMsg').querySelector('.msg'); if (el) el.textContent = 'Montage du reel… ' + Math.round(p * 100) + ' % (garde l\'écran allumé)'; }
+  });
+  outputs = { square: [], portrait: [], story: [], videos: [file] };
+  let caps = templateCaptions();
+  const firstImg = media.find(m => m.kind === 'image');
+  if (store.get('gkey') && firstImg) {
+    msg($('prepMsg'), 'info', 'L\'IA écrit les légendes…');
+    try { const img = await loadImg(firstImg.url); caps = { ...caps, ...(await aiCaptions({ square: [await render(img, 'square', false)] })) }; }
+    catch (e) { msg($('prepMsg'), 'err', 'IA indisponible (' + e.message + '), légendes du guide utilisées.'); }
+  }
+  const mb = (file.size / 1048576).toFixed(1);
+  const warn = file.type !== 'video/mp4' ? ' Attention : ce téléphone produit du WebM, qu\'Instagram n\'accepte pas en automatique. Utilise plutôt le bouton Partager.'
+    : (!file.aac && $('music').value !== 'none') ? ' Attention : ce navigateur ne sait pas créer le son au format exigé par Instagram. Pour la publication automatique, choisis « Sans musique » (tu pourras ajouter une musique dans Instagram), ou utilise Partager.' : '';
+  msg($('prepMsg'), file.size > 5 * 1048576 || warn ? 'err' : 'ok', `Reel prêt : ${mb} Mo.` + (file.size > 5 * 1048576 ? ' Trop lourd pour Make gratuit (5 Mo max) : retire une vidéo ou utilise Partager.' : '') + warn);
+  drawNets(caps);
+  $('result').scrollIntoView({ behavior: 'smooth' });
 }
 async function prepareQueue() {
   const photos = media.filter(m => m.kind === 'image');
@@ -696,11 +732,14 @@ $('saveSettings').onclick = () => {
 
 // ---------- Événements ----------
 function setMode(m) {
-  mode = m; $('m-now').setAttribute('aria-pressed', m === 'now'); $('m-queue').setAttribute('aria-pressed', m === 'queue');
-  $('prepare').textContent = m === 'queue' ? '✨ Préparer la réserve' : '✨ Préparer le post';
+  mode = m; for (const k of ['now', 'queue', 'reel']) $('m-' + k).setAttribute('aria-pressed', m === k);
+  $('reelOpts').classList.toggle('hidden', m !== 'reel');
+  $('prepare').textContent = prepLabel();
   $('result').classList.add('hidden'); $('bar').classList.add('hidden');
 }
+function prepLabel() { return mode === 'queue' ? '✨ Préparer la réserve' : mode === 'reel' ? '🎬 Monter le reel' : '✨ Préparer le post'; }
 $('m-now').onclick = () => setMode('now');
+$('m-reel').onclick = () => setMode('reel');
 // Réserve désactivée tant que la file n'est pas prête côté Make.
 const QUEUE_READY = true;
 $('m-queue').onclick = () => QUEUE_READY ? setMode('queue') : toast('Réserve bientôt disponible : branchement Make en cours');
