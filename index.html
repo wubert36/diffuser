@@ -298,15 +298,22 @@ const TAG_RULES = [
   [/resto|restaurant|repas|d[iî]ner|gastro|chef|potini[eè]re|diablerets/i, '@la.potiniere.des.diablerets'],
   [/martin|vlog|short/i, '@martin_bitcoiner']
 ];
+// Comptes régionaux vérifiés par Wubert (18.12) : un seul par post, en rotation, pour ne pas surcharger.
+const REGIONAL = ['@tlml.ch', '@alpesvaudoises', '@myvaud', '@switzerland.ch'];
+const regionalPick = (() => { let i = 0; try { i = +localStorage.getItem('diffuser.regional') || 0; localStorage.setItem('diffuser.regional', (i + 1) % REGIONAL.length); } catch {} return REGIONAL[i % REGIONAL.length]; })();
 let tagsEdited = false;
 function autoTags() {
   if (tagsEdited) return;
   const text = $('about').value, sel = $('partner').value;
-  const t = [...(LOCAL_TAGS[brand] || []), sel, ...TAG_RULES.filter(([re]) => re.test(text)).map(r => r[1])].filter(Boolean);
-  $('tags').value = [...new Set(t)].join(' ');
+  const partners = [sel, ...TAG_RULES.filter(([re]) => re.test(text)).map(r => r[1])].filter(Boolean);
+  // Rando / vélo : SuisseMobile est plus pertinent que le compte régional en rotation
+  const regional = /rando|randonn|v[ée]lo|vtt|bike|itin[ée]raire|sentier/i.test(text) ? '@suisse_mobile' : regionalPick;
+  // Ordre : station, partenaires, puis régional (les 3 premiers sont identifiés sur la photo)
+  const t = [...(LOCAL_TAGS[brand] || []), ...partners, regional].filter(Boolean);
+  $('tags').value = [...new Set(t)].slice(0, 5).join(' ');
 }
 const getTags = () => [...new Set(($('tags').value.match(/@[\w.]+/g) || []))];
-const partnerTags = () => getTags().filter(t => !(LOCAL_TAGS[brand] || []).includes(t));
+const partnerTags = () => getTags().filter(t => !(LOCAL_TAGS[brand] || []).includes(t) && !REGIONAL.includes(t) && t !== '@suisse_mobile');
 
 // ---------- Légendes ----------
 const pick = a => a[Math.floor(Math.random() * a.length)];
