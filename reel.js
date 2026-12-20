@@ -2,7 +2,8 @@
 // Tout est calculé sur le téléphone ; la musique est synthétisée ici, donc libre de droits.
 (() => {
   const W = 720, H = 1280, FPS = 30;
-  const PHOTO_S = 2.6, VIDEO_MAX_S = 5, END_S = 2.2, MAX_S = 28;
+  // Coupes rapides : les reels courts et rythmés sont regardés jusqu'au bout (signal n°1 de l'algorithme)
+  const PHOTO_S = 1.9, VIDEO_MAX_S = 4, END_S = 2, MAX_S = 20;
 
   const loadImg = url => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url; });
   const loadVideo = url => new Promise((ok, ko) => {
@@ -36,6 +37,17 @@
     for (const w of words) { const t = line ? line + ' ' + w : w; if (x.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; }
     if (line) lines.push(line);
     return lines.slice(0, 3);
+  }
+
+  function pill(x, text, cx, cy, bg, fg, size) {
+    x.font = `700 ${size}px Montserrat, sans-serif`; x.textAlign = 'center';
+    const w = x.measureText(text).width + size * 1.2, h = size * 1.7;
+    x.fillStyle = bg; x.beginPath(); x.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2); x.fill();
+    x.fillStyle = fg; x.fillText(text, cx, cy + size * 0.36);
+  }
+  function bold(x, lines, cy, size) {
+    x.font = `800 ${size}px Montserrat, sans-serif`; x.textAlign = 'center'; x.lineJoin = 'round';
+    lines.forEach((l, i) => { const y = cy + i * size * 1.15; x.lineWidth = size / 5; x.strokeStyle = 'rgba(0,0,0,.85)'; x.strokeText(l, W / 2, y); x.fillStyle = '#fff'; x.fillText(l, W / 2, y); });
   }
 
   // ---------- Musique ----------
@@ -87,7 +99,7 @@
   }
 
   // ---------- Montage ----------
-  async function makeReel({ items, title, site, logo, brandColor, style, onProgress, audioContext }) {
+  async function makeReel({ items, title, subs = [], cta = '', tags = [], place = '', site, logo, brandColor, style, onProgress, audioContext }) {
     const mime = pickMime();
     if (!mime) throw new Error('ce navigateur ne sait pas enregistrer de vidéo');
     // Préparer les clips
@@ -148,15 +160,28 @@
           // Fondu entre clips
           const fade = Math.min(lt, cl.dur - lt);
           if (fade < 0.25) { x.fillStyle = `rgba(0,0,0,${(1 - fade / 0.25) * 0.6})`; x.fillRect(0, 0, W, H); }
-          // Titre sur le début
-          if (title && t < 3) {
-            const a = Math.min(1, t / 0.4, (3 - t) / 0.4);
-            x.globalAlpha = a;
-            x.font = 'italic 600 58px "Playfair Display", serif'; x.textAlign = 'center';
-            const lines = wrap(x, title, W - 100);
-            const bh = lines.length * 70 + 50, by = H * 0.38 - bh / 2;
-            x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(0, by, W, bh);
-            x.fillStyle = '#fff'; lines.forEach((l, i) => x.fillText(l, W / 2, by + 75 + i * 70));
+          // Accroche choc visible dès la 1re image (pas de fondu : les 2 premières secondes décident de tout)
+          if (title && t < 2.6) {
+            x.font = '800 66px Montserrat, sans-serif';
+            const lines = wrap(x, title.toUpperCase(), W - 90);
+            const pop = t < 0.15 ? 0.9 + t : 1;
+            x.save(); x.translate(W / 2, H * 0.3); x.scale(pop, pop); x.translate(-W / 2, -H * 0.3);
+            bold(x, lines, H * 0.3 - (lines.length - 1) * 38, 66);
+            x.restore();
+          } else if (subs[ci]) {
+            // Sous-titre par plan : le reel se comprend sans le son
+            x.font = '800 50px Montserrat, sans-serif';
+            bold(x, wrap(x, subs[ci], W - 110), H * 0.72, 50);
+          }
+          // Stickers : lieu, puis comptes tagués (un par plan, en rotation)
+          if (place) pill(x, '📍 ' + place, W / 2, H * 0.86, 'rgba(255,255,255,.92)', '#1f2a26', 30);
+          if (tags.length && t > 2.6) pill(x, tags[ci % tags.length], W / 2, H * 0.86 + 66, 'rgba(0,0,0,.55)', '#fff', 28);
+          // Logo en filigrane permanent
+          if (logo && logo.naturalWidth) {
+            const lw = 150, lh = lw * logo.naturalHeight / logo.naturalWidth;
+            x.globalAlpha = 0.85;
+            if (brandColor !== '#2F5D50') { x.fillStyle = 'rgba(255,255,255,.9)'; x.beginPath(); x.roundRect(W - lw - 40, 36, lw + 16, lh + 16, 14); x.fill(); }
+            x.drawImage(logo, W - lw - 32, 44, lw, lh);
             x.globalAlpha = 1;
           }
         } else {
@@ -170,6 +195,8 @@
           }
           x.fillStyle = '#fff'; x.font = '600 40px Montserrat, sans-serif'; x.textAlign = 'center';
           x.fillText(site, W / 2, H * 0.62);
+          // Appel à l'action : commenter, taguer, s'abonner
+          if (cta) { x.font = '800 48px Montserrat, sans-serif'; wrap(x, cta, W - 100).forEach((l, i) => x.fillText(l, W / 2, H * 0.74 + i * 58)); }
           x.globalAlpha = 1;
         }
         requestAnimationFrame(frame);

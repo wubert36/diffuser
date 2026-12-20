@@ -55,6 +55,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));z-index:5}
 .bar div{max-width:720px;margin:0 auto}
 .hidden{display:none!important}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 12px}
+.kpis div{background:var(--soft);border-radius:12px;padding:10px;text-align:center}.kpis b{display:block;font-size:22px;color:var(--main)}
+.srow{border-top:1px solid var(--line);padding:8px 0;font-size:14px}.srow .m{opacity:.75;font-size:13px}
+.srow .bar2{height:6px;border-radius:3px;background:var(--main);margin-top:4px}
 .relay textarea{min-height:90px;opacity:.85}
 .post summary{display:flex;gap:10px;align-items:center;cursor:pointer;font-weight:600;list-style:none}
 .post summary img{width:64px;height:64px;object-fit:cover;border-radius:8px}
@@ -72,6 +76,7 @@ small{display:block;font-size:13px;opacity:.75;margin-top:4px}
 <body>
 <header>
   <h1>Diffuser</h1>
+  <button class="icon" id="openStats" aria-label="Résultats">📊</button>
   <button class="icon" id="openSettings" aria-label="Réglages">⚙</button>
 </header>
 
@@ -132,12 +137,20 @@ small{display:block;font-size:13px;opacity:.75;margin-top:4px}
   <label for="hook">Adresse du webhook Make</label>
   <input type="url" id="hook" placeholder="https://hook.eu2.make.com/...">
   <small>Elle publie sur Facebook, Instagram, LinkedIn et Discord. Reste uniquement sur ce téléphone.</small>
+  <label for="statsHook">Adresse des résultats Make (pour l'écran 📊)</label>
+  <input type="url" id="statsHook" placeholder="https://hook.eu1.make.com/...">
   <label for="gkey">Clé IA Gemini (optionnel, gratuite)</label>
   <input type="password" id="gkey" placeholder="colle ta clé ici" autocomplete="off">
   <small>Avec une clé, les légendes sont écrites par l'IA à partir de tes photos. Sans clé, l'app utilise les modèles du guide de marque. Clé gratuite sur aistudio.google.com.</small>
   <label for="gmodel">Modèle Gemini (laisser « auto »)</label>
   <input type="text" id="gmodel" value="auto">
   <div class="btns"><button class="ghost" id="closeSettings">Fermer</button><button class="primary" id="saveSettings">Enregistrer</button></div>
+</dialog>
+
+<dialog id="stats">
+  <h2>Résultats des derniers posts</h2>
+  <div id="statsBody">Chargement…</div>
+  <div class="btns"><button class="ghost" id="closeStats">Fermer</button></div>
 </dialog>
 
 <div id="toast" class="hidden" role="status"></div>
@@ -422,8 +435,12 @@ ${$('luma').checked ? 'Luma est narrateur, à la première personne ("B2Buddy et
 ${getTags().length ? 'Comptes à taguer dans la légende (Instagram, Facebook, LinkedIn) : ' + getTags().join(' ') + '. Sur X, uniquement : ' + (partnerTags().filter(t => PARTNER_X[t]).map(t => PARTNER_X[t]).join(' ') || 'aucun') + '.' : ''}
 RÈGLES D'ENGAGEMENT (issues de l'analyse des posts) : légendes COURTES (2 à 3 lignes avant les hashtags), une question simple qui donne envie de répondre, pas d'offre ni de prix${Math.random() < 0.2 ? ' sauf une courte invitation à réserver en fin de texte' : ''}.
 Écris une légende par réseau, adaptée à ses codes : ${nets.join(', ')}. Instagram : accroche forte, 8 hashtags max. Facebook : un peu plus conversationnel, lien cliquable. LinkedIn : plus posé et professionnel, 3 à 6 hashtags. Statut WhatsApp : une seule phrase courte + site. X : 280 caractères maximum, hashtags compris. Discord : message communautaire avec une question. Keet : court et chaleureux.
-Ajoute aussi une clé titre : un titre très court et accrocheur (6 mots maximum, sans hashtag ni emoji) pour une vidéo.
-Réponds uniquement en JSON avec les clés : ${nets.join(', ')}, titre.`;
+VIRALITÉ : la 1re ligne de chaque légende est une accroche qui arrête le scroll (8 mots max : surprise, humour, chiffre ou question). Ajoute une raison d'enregistrer ou d'envoyer le post (« enregistre pour ton prochain séjour », « envoie-le à ton binôme de ski »).
+Ajoute aussi ces clés pour une vidéo verticale :
+- titre : accroche choc affichée à l'écran dès la 1re seconde (6 mots max, sans hashtag ni emoji), qui donne envie de regarder la suite ;
+- sous_titres : un tableau de ${Math.max(1, (o.count || 1))} phrases très courtes (6 mots max chacune), une par plan, qui racontent une petite histoire dans l'ordre ;
+- cta_fin : appel à l'action final de 6 mots max qui pousse à commenter ou taguer quelqu'un.
+Réponds uniquement en JSON avec les clés : ${nets.join(', ')}, titre, sous_titres, cta_fin.`;
   const parts = [{ text: prompt }];
   // Jusqu'à 3 images : photos, puis images extraites des vidéos
   for (const b of [...(o.square || []), ...(o.frames || [])].slice(0, 3))
@@ -434,6 +451,8 @@ Réponds uniquement en JSON avec les clés : ${nets.join(', ')}, titre.`;
   const out = {};
   for (const n of nets) if (typeof data[n] === 'string') out[n] = data[n];
   if (typeof data.titre === 'string') out.titre = data.titre.trim();
+  if (Array.isArray(data.sous_titres)) out.sous_titres = data.sous_titres.filter(t => typeof t === 'string').map(t => t.trim());
+  if (typeof data.cta_fin === 'string') out.cta_fin = data.cta_fin.trim();
   return out;
 }
 // Image extraite d'une vidéo (vers 1 s), pour que l'IA « voie » aussi les vidéos
@@ -699,6 +718,7 @@ async function prepare() {
   } catch (e) { msg($('prepMsg'), 'err', 'Erreur : ' + e.message); }
   finally { btn.disabled = false; btn.textContent = prepLabel(); }
 }
+const REEL_CTA = { perle: ['Tague ton binôme de ski 👇', 'Abonne-toi pour la suite', 'Avec qui tu viens ?'], wbf: ['Rejoins la communauté', 'Tague un acteur local 👇'] };
 async function prepareReel(ac) {
   if (!window.Reel) { msg($('prepMsg'), 'err', 'Module Reel non chargé, rouvre l\'app.'); return; }
   const B = BRANDS[brand];
@@ -709,7 +729,7 @@ async function prepareReel(ac) {
     try {
       const imgs = [];
       for (const m of media.filter(m => m.kind === 'image').slice(0, 3)) imgs.push(await render(await loadImg(m.url), 'square', false));
-      caps = { ...caps, ...(await aiCaptions({ square: imgs, frames: await videoFrames() })) };
+      caps = { ...caps, ...(await aiCaptions({ square: imgs, frames: await videoFrames(), count: media.length })) };
     } catch (e) { aiErr = e.message; }
   }
   const about = $('about').value.trim();
@@ -717,6 +737,7 @@ async function prepareReel(ac) {
   msg($('prepMsg'), 'info', 'Montage du reel… 0 %');
   const file = await Reel.makeReel({
     items: media.map(m => ({ kind: m.kind, url: m.url })), title, site: B.site, logo: logos[brand],
+    subs: caps.sous_titres || [], cta: caps.cta_fin || pick(REEL_CTA[brand]), tags: getTags().filter(t => t !== '@lesmosses').slice(0, 3), place: 'Les Mosses',
     brandColor: brand === 'perle' ? '#2F5D50' : '#E03131', style: $('music').value, audioContext: ac,
     onProgress: p => { const el = $('prepMsg').querySelector('.msg'); if (el) el.textContent = 'Montage du reel… ' + Math.round(p * 100) + ' % (garde l\'écran allumé)'; }
   });
@@ -749,14 +770,46 @@ async function prepareQueue() {
   $('result').scrollIntoView({ behavior: 'smooth' });
 }
 
+// ---------- Résultats (suivi des interactions, lus par Make) ----------
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const score = p => (p.likes || 0) + 3 * (p.comments || 0) + 4 * (p.shares || 0) + 4 * (p.saves || 0);
+async function openStats() {
+  const url = store.get('statsHook'); const box = $('statsBody');
+  $('stats').showModal();
+  if (!url) { box.textContent = 'Ajoute d\'abord l\'adresse des résultats Make dans ⚙.'; return; }
+  box.textContent = 'Chargement…';
+  try {
+    const r = await fetch(url, { cache: 'no-store' });
+    if (!r.ok) throw new Error('Make a répondu ' + r.status);
+    const d = await r.json(); const num = v => v == null || v === '' || isNaN(+v) ? null : +v;
+    const posts = (Array.isArray(d.posts) ? d.posts : []).map(p => ({ ...p, likes: num(p.likes), comments: num(p.comments), shares: num(p.shares), saves: num(p.saves), views: num(p.views) })).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    if (!posts.length) { box.textContent = 'Aucun post trouvé pour l\'instant.'; return; }
+    const sum = k => posts.reduce((a, p) => a + (p[k] || 0), 0);
+    const best = posts.reduce((a, p) => score(p) > score(a) ? p : a, posts[0]);
+    const max = Math.max(1, ...posts.map(score));
+    const byType = {}; posts.forEach(p => { const t = p.type || 'photo'; (byType[t] = byType[t] || []).push(score(p)); });
+    const avg = Object.entries(byType).map(([t, v]) => [t, v.reduce((a, b) => a + b, 0) / v.length]).sort((a, b) => b[1] - a[1]);
+    const tip = avg.length > 1 ? `Les ${esc(avg[0][0])}s marchent le mieux en ce moment : fais-en davantage.` : 'Continue à taguer @lesmosses et tes partenaires : c\'est ce qui fait réagir.';
+    box.innerHTML = `<div class="kpis"><div><b>${sum('likes')}</b>j'aime</div><div><b>${sum('comments')}</b>commentaires</div><div><b>${sum('shares') + sum('saves')}</b>partages + enreg.</div></div>
+      <p><strong>Top post :</strong> ${esc((best.caption || '').slice(0, 70))}… (${esc(best.network)}, ${esc(best.likes || 0)} j'aime)</p>
+      <p>💡 ${tip}</p>` +
+      posts.map(p => `<div class="srow"><div>${esc((p.caption || '(sans texte)').slice(0, 60))}</div>
+        <div class="m">${esc(String(p.date).slice(0, 10))} · ${esc(p.network)} · ${esc(p.type || '')} · ❤️ ${p.likes ?? '–'} · 💬 ${p.comments ?? '–'}${p.shares != null ? ' · ↗️ ' + p.shares : ''}${p.saves != null ? ' · 🔖 ' + p.saves : ''}${p.views != null ? ' · 👁️ ' + p.views : ''}</div>
+        <div class="bar2" style="width:${Math.max(3, score(p) / max * 100)}%"></div></div>`).join('') +
+      `<small>Mis à jour : ${esc(d.updated || '')}. Score = j'aime + 3×commentaires + 4×partages et enregistrements.</small>`;
+  } catch (e) { box.textContent = 'Impossible de lire les résultats (' + e.message + ').'; }
+}
+$('openStats').onclick = openStats;
+$('closeStats').onclick = () => $('stats').close();
+
 // ---------- Réglages ----------
-function openSettings() { $('hook').value = store.get('hook'); $('gkey').value = store.get('gkey'); $('gmodel').value = store.get('gmodel', 'auto'); $('settings').showModal(); }
+function openSettings() { $('hook').value = store.get('hook'); $('gkey').value = store.get('gkey'); $('gmodel').value = store.get('gmodel', 'auto'); $('statsHook').value = store.get('statsHook'); $('settings').showModal(); }
 $('openSettings').onclick = openSettings;
 $('closeSettings').onclick = () => $('settings').close();
 $('saveSettings').onclick = () => {
   const h = $('hook').value.trim();
   if (h && !/^https:\/\//.test(h)) { toast('L\'adresse doit commencer par https://'); return; }
-  store.set('hook', h); store.set('gkey', $('gkey').value.trim()); store.set('gmodel', $('gmodel').value.trim() || 'auto'); store.set('gmodel_ok', '');
+  store.set('statsHook', $('statsHook').value.trim()); store.set('hook', h); store.set('gkey', $('gkey').value.trim()); store.set('gmodel', $('gmodel').value.trim() || 'auto'); store.set('gmodel_ok', '');
   $('settings').close(); toast('Réglages enregistrés');
 };
 
