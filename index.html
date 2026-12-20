@@ -137,8 +137,6 @@ small{display:block;font-size:13px;opacity:.75;margin-top:4px}
   <label for="hook">Adresse du webhook Make</label>
   <input type="url" id="hook" placeholder="https://hook.eu2.make.com/...">
   <small>Elle publie sur Facebook, Instagram, LinkedIn et Discord. Reste uniquement sur ce téléphone.</small>
-  <label for="statsHook">Adresse des résultats Make (pour l'écran 📊)</label>
-  <input type="url" id="statsHook" placeholder="https://hook.eu1.make.com/...">
   <label for="gkey">Clé IA Gemini (optionnel, gratuite)</label>
   <input type="password" id="gkey" placeholder="colle ta clé ici" autocomplete="off">
   <small>Avec une clé, les légendes sont écrites par l'IA à partir de tes photos. Sans clé, l'app utilise les modèles du guide de marque. Clé gratuite sur aistudio.google.com.</small>
@@ -150,7 +148,7 @@ small{display:block;font-size:13px;opacity:.75;margin-top:4px}
 <dialog id="stats">
   <h2>Résultats des derniers posts</h2>
   <div id="statsBody">Chargement…</div>
-  <div class="btns"><button class="ghost" id="closeStats">Fermer</button></div>
+  <div class="btns"><button class="ghost" id="closeStats">Fermer</button><button class="primary" id="refreshStats">🔄 Actualiser</button></div>
 </dialog>
 
 <div id="toast" class="hidden" role="status"></div>
@@ -773,43 +771,63 @@ async function prepareQueue() {
 // ---------- Résultats (suivi des interactions, lus par Make) ----------
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const score = p => (p.likes || 0) + 3 * (p.comments || 0) + 4 * (p.shares || 0) + 4 * (p.saves || 0);
-async function openStats() {
-  const url = store.get('statsHook'); const box = $('statsBody');
-  $('stats').showModal();
-  if (!url) { box.textContent = 'Ajoute d\'abord l\'adresse des résultats Make dans ⚙.'; return; }
-  box.textContent = 'Chargement…';
+const STATS_TTL = 6 * 3600 * 1000; // cache 6 h : chaque lecture coûte ~7 opérations Make
+async function openStats(force) {
+  const hook = store.get('hook'); const box = $('statsBody');
+  if (!$('stats').open) $('stats').showModal();
+  if (!hook) { box.textContent = 'Ajoute d\'abord l\'adresse du webhook Make dans ⚙.'; return; }
+  let cache = null; try { cache = JSON.parse(store.get('stats_cache') || 'null'); } catch {}
+  if (cache && !force && Date.now() - cache.t < STATS_TTL) { showStats(cache.d, cache.t); return; }
+  box.textContent = 'Lecture des résultats…'; $('refreshStats').disabled = true;
   try {
-    const r = await fetch(url, { cache: 'no-store' });
+    const r = await fetch(hook + (hook.includes('?') ? '&' : '?') + 'mode=stats', { cache: 'no-store' });
     if (!r.ok) throw new Error('Make a répondu ' + r.status);
-    const d = await r.json(); const num = v => v == null || v === '' || isNaN(+v) ? null : +v;
-    const posts = (Array.isArray(d.posts) ? d.posts : []).map(p => ({ ...p, likes: num(p.likes), comments: num(p.comments), shares: num(p.shares), saves: num(p.saves), views: num(p.views) })).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
-    if (!posts.length) { box.textContent = 'Aucun post trouvé pour l\'instant.'; return; }
-    const sum = k => posts.reduce((a, p) => a + (p[k] || 0), 0);
-    const best = posts.reduce((a, p) => score(p) > score(a) ? p : a, posts[0]);
-    const max = Math.max(1, ...posts.map(score));
-    const byType = {}; posts.forEach(p => { const t = p.type || 'photo'; (byType[t] = byType[t] || []).push(score(p)); });
-    const avg = Object.entries(byType).map(([t, v]) => [t, v.reduce((a, b) => a + b, 0) / v.length]).sort((a, b) => b[1] - a[1]);
-    const tip = avg.length > 1 ? `Les ${esc(avg[0][0])}s marchent le mieux en ce moment : fais-en davantage.` : 'Continue à taguer @lesmosses et tes partenaires : c\'est ce qui fait réagir.';
-    box.innerHTML = `<div class="kpis"><div><b>${sum('likes')}</b>j'aime</div><div><b>${sum('comments')}</b>commentaires</div><div><b>${sum('shares') + sum('saves')}</b>partages + enreg.</div></div>
-      <p><strong>Top post :</strong> ${esc((best.caption || '').slice(0, 70))}… (${esc(best.network)}, ${esc(best.likes || 0)} j'aime)</p>
-      <p>💡 ${tip}</p>` +
-      posts.map(p => `<div class="srow"><div>${esc((p.caption || '(sans texte)').slice(0, 60))}</div>
-        <div class="m">${esc(String(p.date).slice(0, 10))} · ${esc(p.network)} · ${esc(p.type || '')} · ❤️ ${p.likes ?? '–'} · 💬 ${p.comments ?? '–'}${p.shares != null ? ' · ↗️ ' + p.shares : ''}${p.saves != null ? ' · 🔖 ' + p.saves : ''}${p.views != null ? ' · 👁️ ' + p.views : ''}</div>
-        <div class="bar2" style="width:${Math.max(3, score(p) / max * 100)}%"></div></div>`).join('') +
-      `<small>Mis à jour : ${esc(d.updated || '')}. Score = j'aime + 3×commentaires + 4×partages et enregistrements.</small>`;
-  } catch (e) { box.textContent = 'Impossible de lire les résultats (' + e.message + ').'; }
+    const d = await r.json();
+    store.set('stats_cache', JSON.stringify({ t: Date.now(), d }));
+    showStats(d, Date.now());
+  } catch (e) {
+    box.textContent = 'Impossible de lire les résultats (' + e.message + ').';
+    if (cache) showStats(cache.d, cache.t, 'Lecture impossible, derniers résultats affichés.');
+  } finally { $('refreshStats').disabled = false; }
 }
-$('openStats').onclick = openStats;
+const TYPE_FR = { image: 'photo', video: 'vidéo', reels: 'reel', carousel_album: 'carrousel' };
+const typeFr = v => TYPE_FR[String(v || 'photo').toLowerCase()] || String(v).toLowerCase();
+function showStats(d, t, note) {
+  const box = $('statsBody'); const num = v => v == null || v === '' || isNaN(+v) ? null : +v;
+  const posts = (Array.isArray(d.posts) ? d.posts : []).map(p => ({ ...p, type: typeFr(p.type), likes: num(p.likes), comments: num(p.comments), shares: num(p.shares), saves: num(p.saves), views: num(p.views) })).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  if (!posts.length) { box.textContent = 'Aucun post trouvé pour l\'instant.'; return; }
+  const counted = posts.filter(p => p.likes != null || p.comments != null);
+  const sum = k => counted.reduce((a, p) => a + (p[k] || 0), 0);
+  const best = counted.length ? counted.reduce((a, p) => score(p) > score(a) ? p : a, counted[0]) : null;
+  const max = Math.max(1, ...counted.map(score));
+  const byType = {}; counted.forEach(p => { const k = p.type || 'photo'; (byType[k] = byType[k] || []).push(score(p)); });
+  const avg = Object.entries(byType).map(([k, v]) => [k, v.reduce((a, b) => a + b, 0) / v.length]).sort((a, b) => b[1] - a[1]);
+  const tip = avg.length > 1 ? `Sur Instagram, le format « ${esc(avg[0][0])} » marche le mieux en ce moment : fais-en davantage.` : 'Continue à taguer @lesmosses et tes partenaires : c\'est ce qui fait réagir.';
+  const age = Math.round((Date.now() - t) / 60000);
+  const ago = age < 1 ? 'à l\'instant' : age < 60 ? `il y a ${age} min` : `il y a ${Math.round(age / 60)} h`;
+  const hasShares = counted.some(p => p.shares != null || p.saves != null);
+  box.innerHTML = (note ? `<p class="msg err">${esc(note)}</p>` : '') +
+    `<div class="kpis"><div><b>${sum('likes')}</b>j'aime</div><div><b>${sum('comments')}</b>commentaires</div>` + (hasShares ? `<div><b>${sum('shares') + sum('saves')}</b>partages + enreg.</div>` : `<div><b>${counted.length}</b>posts Insta</div>`) + `</div>` +
+    (best ? `<p><strong>Top post :</strong> ${esc((best.caption || '').slice(0, 70))}… (${esc(best.network)}, ${best.likes ?? 0} j'aime, ${best.comments ?? 0} comm.)</p>` : '') +
+    `<p>💡 ${tip}</p>` +
+    posts.map(p => { const c = p.likes != null || p.comments != null; const cap = esc((p.caption || '(sans texte)').slice(0, 60));
+      return `<div class="srow"><div>${/^https:\/\//.test(p.url || '') ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${cap}</a>` : cap}</div>
+      <div class="m">${esc(String(p.date).slice(0, 10))} · ${esc(p.network)} · ${esc(p.type || '')}${c ? ` · ❤️ ${p.likes ?? '–'} · 💬 ${p.comments ?? '–'}` : ' · chiffres non lus (quota)'}${p.shares != null ? ' · ↗️ ' + p.shares : ''}${p.saves != null ? ' · 🔖 ' + p.saves : ''}${p.views != null ? ' · 👁️ ' + p.views : ''}</div>
+      ${c ? `<div class="bar2" style="width:${Math.max(3, score(p) / max * 100)}%"></div>` : ''}</div>`; }).join('') +
+    `<small>Lu ${ago}. L'app relit au plus toutes les 6 h (quota Make) ; « Actualiser » force la lecture. Score = j'aime + 3×commentaires.</small>`;
+}
+$('openStats').onclick = () => openStats(false);
+$('refreshStats').onclick = () => openStats(true);
 $('closeStats').onclick = () => $('stats').close();
 
 // ---------- Réglages ----------
-function openSettings() { $('hook').value = store.get('hook'); $('gkey').value = store.get('gkey'); $('gmodel').value = store.get('gmodel', 'auto'); $('statsHook').value = store.get('statsHook'); $('settings').showModal(); }
+function openSettings() { $('hook').value = store.get('hook'); $('gkey').value = store.get('gkey'); $('gmodel').value = store.get('gmodel', 'auto'); $('settings').showModal(); }
 $('openSettings').onclick = openSettings;
 $('closeSettings').onclick = () => $('settings').close();
 $('saveSettings').onclick = () => {
   const h = $('hook').value.trim();
   if (h && !/^https:\/\//.test(h)) { toast('L\'adresse doit commencer par https://'); return; }
-  store.set('statsHook', $('statsHook').value.trim()); store.set('hook', h); store.set('gkey', $('gkey').value.trim()); store.set('gmodel', $('gmodel').value.trim() || 'auto'); store.set('gmodel_ok', '');
+  store.set('hook', h); store.set('gkey', $('gkey').value.trim()); store.set('gmodel', $('gmodel').value.trim() || 'auto'); store.set('gmodel_ok', '');
   $('settings').close(); toast('Réglages enregistrés');
 };
 
