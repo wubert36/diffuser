@@ -86,8 +86,9 @@ small{display:block;font-size:13px;opacity:.75;margin-top:4px}
     <select id="pillar"></select>
     <label for="partner" id="partnerLabel">Partenaire à taguer (optionnel)</label>
     <select id="partner"></select>
-    <label for="about">De quoi parle le post ? (une phrase suffit)</label>
-    <input type="text" id="about" placeholder="ex. coucher de soleil sur Les Mosses depuis le balcon">
+    <label for="about">De quoi parle le post ? Thème, mots-clés ou idée (optionnel)</label>
+    <textarea id="about" style="min-height:80px" placeholder="ex. ski en famille, neige fraîche, chocolat chaud au retour"></textarea>
+    <small>L'IA développe un texte à partir de ce que tu écris. Laisse vide : elle se base sur tes photos et vidéos.</small>
     <label for="tags">Comptes tagués (ajoutés automatiquement, modifiables)</label>
     <input type="text" id="tags" placeholder="@lesmosses @heftisports">
     <label class="check"><input type="checkbox" id="collab" checked> Identifier les comptes tagués sur la photo Instagram (ils sont notifiés)</label>
@@ -108,7 +109,7 @@ small{display:block;font-size:13px;opacity:.75;margin-top:4px}
     <div id="reelOpts" class="hidden">
       <label for="music">Musique (créée par l'app, libre de droits)</label>
       <select id="music"><option value="soft">Douce</option><option value="beat">Rythmée</option><option value="none">Sans musique</option></select>
-      <small>Le titre du reel est ta phrase « De quoi parle le post ». Garde l'écran allumé pendant le montage.</small>
+      <small>L'IA choisit un titre court pour le reel (sinon, ta phrase s'il y en a une). Garde l'écran allumé pendant le montage.</small>
     </div>
   </section>
 
@@ -340,8 +341,10 @@ function templateCaptions() {
   const about = $('about').value.trim();
   const partner = $('partner').value;
   const luma = $('luma').checked;
-  const subject = about ? about.charAt(0).toUpperCase() + about.slice(1) : P.lines[0];
-  const opener = luma ? `B2Buddy et moi avons découvert ça : ${about || 'un coin magique'} ${P.emoji}` : `${subject} ${P.emoji}`;
+  // Mots-clés séparés par des virgules : on garde le premier comme accroche (l'IA, elle, développe un vrai texte)
+  const lead = about.includes(',') ? about.split(',')[0].trim() : about.split('\n')[0];
+  const subject = lead ? lead.charAt(0).toUpperCase() + lead.slice(1) : P.lines[0];
+  const opener = luma ? `B2Buddy et moi avons découvert ça : ${lead || 'un coin magique'} ${P.emoji}` : `${subject} ${P.emoji}`;
   const line = pick(P.lines.filter(l => l !== subject));
   const tags = getTags(), pTags = partnerTags();
   const tagP = tags.length ? `\n📍 ${tags.join(' ')}` : '';
@@ -410,23 +413,46 @@ async function aiCaptions(o, nPhoto) {
     ? `Marque : La Perle des Alpes, appartement de vacances aux Mosses (Alpes vaudoises), site perledesalpes.ch. Ton : fun, léger, humour, touche élégante cocon. Tutoiement. Quelques emojis. Légende en français + 1 à 2 phrases en anglais (préfixe 🇬🇧). CTA prioritaire : s'abonner et partager, puis réserver en direct sur perledesalpes.ch (Instagram : "lien en bio"). Hashtags 5 à 10, toujours #PerleDesAlpes #LesMosses et #WannaBFree, presque toujours #SwissBTCPay ; autres possibles : ${P.tags.join(' ')}. Principes : bienveillant, neutre religion/politique, jamais d'incitation à investir en crypto, pas d'adresse exacte, ne jamais critiquer de concurrent.`
     : `Marque : Wanna B Free (WBF), tourisme local et responsable, site wannabfree.app. Mascotte : Luma, robot voyageur arrivé sur Terre, et son compagnon B2Buddy. Slogans : "Voyager, autrement !" et "Découvrir. Rencontrer. Soutenir.". Ton : engagé, inspirant, fun, tutoiement, quelques emojis. Français + 1 à 2 phrases en anglais (🇬🇧). CTA : rejoindre la communauté (Discord, abonnement) ; prestataire ou association : devenir creator ou guardian. Hashtags : toujours #WannaBFree et #PerleDesAlpes ; autres : ${[...B.base, ...P.tags].join(' ')}. Principes : bienveillant, neutre religion/politique, jamais d'incitation à investir en crypto.`;
   const prompt = `${guide}
-Thème : ${P.label}. Sujet donné par le propriétaire : "${$('about').value.trim() || '(décris ce que tu vois sur la photo)'}".${nPhoto ? ' Ce post fait partie d\'une série : appuie-toi surtout sur ce que montre CETTE photo pour que chaque texte soit unique.' : ''}
+Thème du post : ${P.label}.
+${$('about').value.trim()
+  ? `Thème, mots-clés ou idée donnés par le propriétaire : « ${$('about').value.trim()} ». Développe à partir de ces éléments un vrai texte vivant et naturel (ne te contente pas de recopier les mots-clés), en t'aidant de ce que montrent les images.`
+  : 'Aucun texte fourni : observe attentivement les images (photos ou images extraites des vidéos) et raconte ce qu\'elles montrent, de façon concrète et vivante.'}${nPhoto ? ' Ce post fait partie d\'une série : appuie-toi surtout sur ce que montre CETTE photo pour que chaque texte soit unique.' : ''}
 ${$('partner').value ? 'Partenaire à taguer : ' + $('partner').value + (PARTNER_X[$('partner').value] ? ' (sur X : ' + PARTNER_X[$('partner').value] + ')' : '') + '.' : ''}
 ${$('luma').checked ? 'Luma est narrateur, à la première personne ("B2Buddy et moi...").' : 'Parle au nom de la marque.'}
 ${getTags().length ? 'Comptes à taguer dans la légende (Instagram, Facebook, LinkedIn) : ' + getTags().join(' ') + '. Sur X, uniquement : ' + (partnerTags().filter(t => PARTNER_X[t]).map(t => PARTNER_X[t]).join(' ') || 'aucun') + '.' : ''}
 RÈGLES D'ENGAGEMENT (issues de l'analyse des posts) : légendes COURTES (2 à 3 lignes avant les hashtags), une question simple qui donne envie de répondre, pas d'offre ni de prix${Math.random() < 0.2 ? ' sauf une courte invitation à réserver en fin de texte' : ''}.
 Écris une légende par réseau, adaptée à ses codes : ${nets.join(', ')}. Instagram : accroche forte, 8 hashtags max. Facebook : un peu plus conversationnel, lien cliquable. LinkedIn : plus posé et professionnel, 3 à 6 hashtags. Statut WhatsApp : une seule phrase courte + site. X : 280 caractères maximum, hashtags compris. Discord : message communautaire avec une question. Keet : court et chaleureux.
-Réponds uniquement en JSON avec les clés : ${nets.join(', ')}.`;
+Ajoute aussi une clé titre : un titre très court et accrocheur (6 mots maximum, sans hashtag ni emoji) pour une vidéo.
+Réponds uniquement en JSON avec les clés : ${nets.join(', ')}, titre.`;
   const parts = [{ text: prompt }];
-  if (o.square[0]) {
-    const small = await shrink(o.square[0]);
-    parts.push({ inline_data: { mime_type: 'image/jpeg', data: small } });
-  }
+  // Jusqu'à 3 images : photos, puis images extraites des vidéos
+  for (const b of [...(o.square || []), ...(o.frames || [])].slice(0, 3))
+    parts.push({ inline_data: { mime_type: 'image/jpeg', data: await shrink(b) } });
   const j = await gemini(key, { contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.9 } });
   const txt = j.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
   const data = JSON.parse(txt.replace(/^```(json)?|```$/g, '').trim());
   const out = {};
   for (const n of nets) if (typeof data[n] === 'string') out[n] = data[n];
+  if (typeof data.titre === 'string') out.titre = data.titre.trim();
+  return out;
+}
+// Image extraite d'une vidéo (vers 1 s), pour que l'IA « voie » aussi les vidéos
+function videoFrame(url) {
+  return new Promise(ok => {
+    const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+    const fail = setTimeout(() => ok(null), 8000);
+    v.onloadeddata = () => { v.currentTime = Math.min(1, (v.duration || 2) / 2); };
+    v.onseeked = () => {
+      const c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * (v.videoHeight || 1) / (v.videoWidth || 1));
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      clearTimeout(fail); c.toBlob(b => ok(b), 'image/jpeg', 0.8);
+    };
+    v.onerror = () => { clearTimeout(fail); ok(null); };
+  });
+}
+async function videoFrames(max = 2) {
+  const out = [];
+  for (const m of media.filter(m => m.kind === 'video').slice(0, max)) { const b = await videoFrame(m.url); if (b) out.push(b); }
   return out;
 }
 async function shrink(blob) {
@@ -665,7 +691,7 @@ async function prepare() {
     let caps = templateCaptions();
     if (store.get('gkey')) {
       msg($('prepMsg'), 'info', 'L\'IA écrit les légendes…');
-      try { caps = { ...caps, ...(await aiCaptions(outputs)) }; msg($('prepMsg'), '', ''); }
+      try { caps = { ...caps, ...(await aiCaptions({ ...outputs, frames: await videoFrames() })) }; msg($('prepMsg'), '', ''); }
       catch (e) { msg($('prepMsg'), 'err', 'IA indisponible (' + e.message + '), légendes du guide utilisées.'); }
     } else msg($('prepMsg'), '', '');
     drawNets(caps);
@@ -676,7 +702,18 @@ async function prepare() {
 async function prepareReel(ac) {
   if (!window.Reel) { msg($('prepMsg'), 'err', 'Module Reel non chargé, rouvre l\'app.'); return; }
   const B = BRANDS[brand];
-  const title = $('about').value.trim();
+  // L'IA d'abord (elle propose aussi le titre du reel)
+  let caps = templateCaptions(), aiErr = '';
+  if (store.get('gkey')) {
+    msg($('prepMsg'), 'info', 'L\'IA regarde tes médias et écrit les textes…');
+    try {
+      const imgs = [];
+      for (const m of media.filter(m => m.kind === 'image').slice(0, 3)) imgs.push(await render(await loadImg(m.url), 'square', false));
+      caps = { ...caps, ...(await aiCaptions({ square: imgs, frames: await videoFrames() })) };
+    } catch (e) { aiErr = e.message; }
+  }
+  const about = $('about').value.trim();
+  const title = caps.titre || (about && about.length <= 45 && !about.includes(',') ? about : about.split(/[,.\n]/)[0].split(/\s+/).slice(0, 6).join(' '));
   msg($('prepMsg'), 'info', 'Montage du reel… 0 %');
   const file = await Reel.makeReel({
     items: media.map(m => ({ kind: m.kind, url: m.url })), title, site: B.site, logo: logos[brand],
@@ -684,17 +721,10 @@ async function prepareReel(ac) {
     onProgress: p => { const el = $('prepMsg').querySelector('.msg'); if (el) el.textContent = 'Montage du reel… ' + Math.round(p * 100) + ' % (garde l\'écran allumé)'; }
   });
   outputs = { square: [], portrait: [], story: [], videos: [file] };
-  let caps = templateCaptions();
-  const firstImg = media.find(m => m.kind === 'image');
-  if (store.get('gkey') && firstImg) {
-    msg($('prepMsg'), 'info', 'L\'IA écrit les légendes…');
-    try { const img = await loadImg(firstImg.url); caps = { ...caps, ...(await aiCaptions({ square: [await render(img, 'square', false)] })) }; }
-    catch (e) { msg($('prepMsg'), 'err', 'IA indisponible (' + e.message + '), légendes du guide utilisées.'); }
-  }
   const mb = (file.size / 1048576).toFixed(1);
   const warn = file.type !== 'video/mp4' ? ' Attention : ce téléphone produit du WebM, qu\'Instagram n\'accepte pas en automatique. Utilise plutôt le bouton Partager.'
     : (!file.aac && $('music').value !== 'none') ? ' Attention : ce navigateur ne sait pas créer le son au format exigé par Instagram. Pour la publication automatique, choisis « Sans musique » (tu pourras ajouter une musique dans Instagram), ou utilise Partager.' : '';
-  msg($('prepMsg'), file.size > 5 * 1048576 || warn ? 'err' : 'ok', `Reel prêt : ${mb} Mo.` + (file.size > 5 * 1048576 ? ' Trop lourd pour Make gratuit (5 Mo max) : retire une vidéo ou utilise Partager.' : '') + warn);
+  msg($('prepMsg'), file.size > 5 * 1048576 || warn || aiErr ? 'err' : 'ok', `Reel prêt : ${mb} Mo.` + (aiErr ? ' IA indisponible (' + aiErr + '), légendes du guide utilisées.' : '') + (file.size > 5 * 1048576 ? ' Trop lourd pour Make gratuit (5 Mo max) : retire une vidéo ou utilise Partager.' : '') + warn);
   drawNets(caps);
   $('result').scrollIntoView({ behavior: 'smooth' });
 }
