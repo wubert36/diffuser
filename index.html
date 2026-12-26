@@ -38,6 +38,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .check input{width:22px;height:22px}
 .drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;cursor:pointer;display:block;font-weight:600;color:var(--main)}
 .drop input{display:none}
+.art{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px;margin-top:8px}.art img{width:64px;height:64px;object-fit:cover;border-radius:8px}.art div{flex:1;font-size:.9em}.art button{flex:none}
 .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;margin-top:12px}
 .thumbs div{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#ddd}
 .thumbs img,.thumbs video{width:100%;height:100%;object-fit:cover}
@@ -91,6 +92,11 @@ small{display:block;font-size:13px;opacity:.75;margin-top:4px}
     <select id="pillar"></select>
     <label for="partner" id="partnerLabel">Partenaire à taguer (optionnel)</label>
     <select id="partner"></select>
+    <div id="blogBox">
+      <button class="ghost" id="blogBtn" type="button">📰 Partager un article du blog</button>
+      <select id="blogSel" class="hidden" aria-label="Article du blog"></select>
+      <div id="blogArt"></div>
+    </div>
     <label for="about">De quoi parle le post ? Thème, mots-clés ou idée (optionnel)</label>
     <textarea id="about" style="min-height:80px" placeholder="ex. ski en famille, neige fraîche, chocolat chaud au retour"></textarea>
     <small>L'IA développe un texte à partir de ce que tu écris. Laisse vide : elle se base sur tes photos et vidéos.</small>
@@ -166,6 +172,7 @@ const store = {
 const BRANDS = {
   perle: {
     name: 'La Perle des Alpes', site: 'perledesalpes.ch', url: 'https://perledesalpes.ch',
+    blog: 'https://www.perledesalpes.ch/wp-json/wp/v2/posts?per_page=30&_fields=id,date,link,title,excerpt,_links&_embed=wp:featuredmedia',
     logo: 'logo-perle.png',
     nets: ['instagram', 'facebook', 'linkedin', 'whatsapp', 'x'],
     pillars: {
@@ -244,6 +251,7 @@ function setBrand(b) {
   $('pillar').innerHTML = Object.entries(P).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('');
   $('partner').innerHTML = PARTNERS.map(([v, n]) => `<option value="${v}">${n}${v ? ' ' + v : ''}</option>`).join('');
   $('result').classList.add('hidden'); $('bar').classList.add('hidden'); outputs = null;
+  if ($('blogBox')) { $('blogBox').classList.toggle('hidden', !BRANDS[b].blog); if (!BRANDS[b].blog) clearArticle(); }
   if (typeof autoTags === 'function' && $('tags')) autoTags();
 }
 
@@ -318,6 +326,7 @@ const TAG_RULES = [
   [/resto|restaurant|repas|d[iî]ner|gastro|chef|potini[eè]re|diablerets/i, '@la.potiniere.des.diablerets'],
   [/martin|vlog|short/i, '@martin_bitcoiner']
 ];
+const NAME_RULES = [[/hefti/i, '@heftisports'], [/tchin/i, '@tchinspirit'], [/nutrinathe/i, '@nutrinathe'], [/exosport|st[ée]phane genet/i, '@exosport.ch'], [/nicolas tille|wild and ride/i, '@nikotille'], [/yogarbre/i, '@yogarbre'], [/potini[eè]re/i, '@la.potiniere.des.diablerets'], [/martin btc|martin_bitcoiner/i, '@martin_bitcoiner']];
 // Comptes régionaux vérifiés par Wubert (18.12) : un seul par post, en rotation, pour ne pas surcharger.
 const REGIONAL = ['@tlml.ch', '@alpesvaudoises', '@myvaud', '@switzerland.ch'];
 const regionalPick = (() => { let i = 0; try { i = +localStorage.getItem('diffuser.regional') || 0; localStorage.setItem('diffuser.regional', (i + 1) % REGIONAL.length); } catch {} return REGIONAL[i % REGIONAL.length]; })();
@@ -325,7 +334,9 @@ let tagsEdited = false;
 function autoTags() {
   if (tagsEdited) return;
   const text = $('about').value, sel = $('partner').value;
-  const partners = [sel, ...TAG_RULES.filter(([re]) => re.test(text)).map(r => r[1])].filter(Boolean);
+  const named = NAME_RULES.filter(([re]) => re.test(text)).map(r => r[1]);
+  // Un partenaire cité par son nom (ex. article du blog) l'emporte sur les mots-clés génériques
+  const partners = [sel, ...(named.length ? named : TAG_RULES.filter(([re]) => re.test(text)).map(r => r[1]))].filter(Boolean);
   // Rando / vélo : SuisseMobile est plus pertinent que le compte régional en rotation
   const regional = /rando|randonn|v[ée]lo|vtt|bike|itin[ée]raire|sentier/i.test(text) ? '@suisse_mobile' : regionalPick;
   // Ordre : station, partenaires, puis régional (les 3 premiers sont identifiés sur la photo)
@@ -334,6 +345,66 @@ function autoTags() {
 }
 const getTags = () => [...new Set(($('tags').value.match(/@[\w.]+/g) || []))];
 const partnerTags = () => getTags().filter(t => !(LOCAL_TAGS[brand] || []).includes(t) && !REGIONAL.includes(t) && t !== '@suisse_mobile');
+
+// ---------- Articles du blog (WordPress du site, lu en direct) ----------
+let article = null; // {title, link, excerpt, img}
+let blogPosts = null;
+const plain = h => new DOMParser().parseFromString(h || '', 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+async function loadBlog() {
+  const sel = $('blogSel'), btn = $('blogBtn');
+  btn.disabled = true; btn.textContent = 'Chargement des articles…';
+  try {
+    const r = await fetch(BRANDS[brand].blog, { cache: 'no-store' });
+    if (!r.ok) throw new Error('le site a répondu ' + r.status);
+    blogPosts = (await r.json()).map(p => ({ title: plain(p.title?.rendered), link: p.link, date: String(p.date).slice(0, 10),
+      excerpt: plain(p.excerpt?.rendered).replace(/\s*\[…\]$|\s*Lire la suite.*$/i, ''),
+      img: p._embedded?.['wp:featuredmedia']?.[0]?.source_url || '' }));
+    if (!blogPosts.length) throw new Error('aucun article');
+    sel.innerHTML = '<option value="">Choisis un article…</option>' + blogPosts.map((p, i) => `<option value="${i}">${esc(p.date.split('-').reverse().join('.'))} · ${esc(p.title)}</option>`).join('');
+    sel.classList.remove('hidden'); btn.classList.add('hidden');
+  } catch (e) { toast('Articles introuvables (' + e.message + ')'); btn.textContent = '📰 Partager un article du blog'; }
+  finally { btn.disabled = false; }
+}
+async function articleImage(src) {
+  // Le site n'autorise pas la lecture directe de ses images : on passe par wsrv.nl (service public gratuit) si besoin
+  for (const u of [src, 'https://wsrv.nl/?url=' + encodeURIComponent(src) + '&output=jpg&w=1600&q=90']) {
+    try { const r = await fetch(u, { mode: 'cors' }); if (r.ok) { const b = await r.blob(); if (/^image/.test(b.type)) { const f = new File([b], 'article.' + (b.type.split('/')[1] || 'jpg'), { type: b.type }); await loadImg(URL.createObjectURL(f)); return f; } } } catch {}
+  }
+  return null;
+}
+async function chooseArticle(i) {
+  const p = blogPosts?.[i]; if (!p) return;
+  article = p;
+  $('about').value = p.title + (p.excerpt ? ' : ' + p.excerpt.slice(0, 280) : '');
+  tagsEdited = false; autoTags();
+  $('blogArt').innerHTML = `<div class="art">${p.img ? `<img src="${esc(p.img)}" alt="">` : ''}<div><b>${esc(p.title)}</b><br><small>Le lien sera ajouté aux légendes.</small></div><button class="ghost" id="blogX" type="button" aria-label="Retirer l'article">✕</button></div>`;
+  $('blogX').onclick = clearArticle;
+  if (p.img && !media.some(m => m.article)) {
+    const f = await articleImage(p.img);
+    if (f && article === p) { media.unshift({ file: f, url: URL.createObjectURL(f), kind: 'image', article: true }); drawThumbs(); toast('Image de l\'article ajoutée'); }
+    else if (!f) toast('Image de l\'article non récupérée : ajoute une photo.');
+  }
+}
+function clearArticle() {
+  article = null; if ($('blogArt')) $('blogArt').innerHTML = ''; if ($('blogSel')) $('blogSel').value = '';
+  const k = media.findIndex(m => m.article); if (k >= 0) { URL.revokeObjectURL(media[k].url); media.splice(k, 1); drawThumbs(); }
+}
+const xLen = t => t.replace(/https?:\/\/\S+/g, 'x'.repeat(23)).length; // X compte chaque lien pour 23 caractères
+const bioLink = () => article ? article.link : 'https://' + BRANDS[brand].site;
+// Garantit le lien de l'article dans chaque légende (Instagram : « lien en bio », les liens n'y sont pas cliquables)
+function withArticle(caps) {
+  if (!article) return caps;
+  const L = article.link, out = { ...caps };
+  const ins = (t, line) => { const k = t.search(/\n+#\S/); return k >= 0 ? t.slice(0, k) + '\n\n' + line + t.slice(k) : t + '\n\n' + line; };
+  for (const [n, t] of Object.entries(caps)) {
+    if (typeof t !== 'string' || !NETS[n]) continue;
+    if (n === 'instagram') { if (!/lien en bio/i.test(t)) out[n] = ins(t, '📖 Article complet : lien en bio'); continue; }
+    if (t.includes(L)) continue;
+    if (n === 'x') { const first = (t.split('\n')[0].replace(/https?:\/\/\S+|perledesalpes\.ch/g, '').trim()).slice(0, 200); const tags = (t.match(/#\w+/g) || []).slice(0, 2).join(' '); out.x = `${first}\n📖 ${L}\n${tags}`; continue; }
+    out[n] = ins(t, '📖 ' + L);
+  }
+  return out;
+}
 
 // ---------- Légendes ----------
 const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -353,14 +424,15 @@ function templateCaptions() {
   const partner = $('partner').value;
   const luma = $('luma').checked;
   // Mots-clés séparés par des virgules : on garde le premier comme accroche (l'IA, elle, développe un vrai texte)
-  const lead = about.includes(',') ? about.split(',')[0].trim() : about.split('\n')[0];
+  const lead = article ? '📰 ' + article.title : about.includes(',') ? about.split(',')[0].trim() : about.split('\n')[0];
   const subject = lead ? lead.charAt(0).toUpperCase() + lead.slice(1) : P.lines[0];
   const opener = luma ? `B2Buddy et moi avons découvert ça : ${lead || 'un coin magique'} ${P.emoji}` : `${subject} ${P.emoji}`;
-  const line = pick(P.lines.filter(l => l !== subject));
+  const teaser = article && article.excerpt ? article.excerpt.split(/(?<=[.!?])\s/)[0].slice(0, 200) : '';
+  const line = teaser || pick(P.lines.filter(l => l !== subject));
   const tags = getTags(), pTags = partnerTags();
   const tagP = tags.length ? `\n📍 ${tags.join(' ')}` : '';
   const en = `🇬🇧 ${P.en}`;
-  const q = pick(QUESTIONS[brand]);
+  const q = teaser ? teaser + '\nTu l\'aurais deviné ? 👇' : pick(QUESTIONS[brand]);
   // Légende courte + question ; l'offre ou la réservation seulement 1 fois sur 5 (elles font moins de likes)
   const offer = Math.random() < 0.2;
   const long = (cta, n) => `${opener}\n${q}${tagP}\n\n${en}${offer ? '\n\n' + cta : ''}\n\n${hashtags(n)}`;
@@ -425,7 +497,7 @@ async function aiCaptions(o, nPhoto) {
     : `Marque : Wanna B Free (WBF), tourisme local et responsable, site wannabfree.app. Mascotte : Luma, robot voyageur arrivé sur Terre, et son compagnon B2Buddy. Slogans : "Voyager, autrement !" et "Découvrir. Rencontrer. Soutenir.". Ton : engagé, inspirant, fun, tutoiement, quelques emojis. Français + 1 à 2 phrases en anglais (🇬🇧). CTA : rejoindre la communauté (Discord, abonnement) ; prestataire ou association : devenir creator ou guardian. Hashtags : toujours #WannaBFree et #PerleDesAlpes ; autres : ${[...B.base, ...P.tags].join(' ')}. Principes : bienveillant, neutre religion/politique, jamais d'incitation à investir en crypto.`;
   const prompt = `${guide}
 Thème du post : ${P.label}.
-${$('about').value.trim()
+${article ? `CE POST PARTAGE UN ARTICLE DU BLOG du site : « ${article.title} ». Résumé : « ${article.excerpt.slice(0, 500)} ». Donne envie de lire l'article (une info intrigante, sans tout dévoiler) et invite à cliquer. Mets ce lien exact dans Facebook, LinkedIn, X, WhatsApp, Discord et Keet : ${article.link} ; sur Instagram, écris « lien en bio ».\n` : ''}${$('about').value.trim()
   ? `Thème, mots-clés ou idée donnés par le propriétaire : « ${$('about').value.trim()} ». Développe à partir de ces éléments un vrai texte vivant et naturel (ne te contente pas de recopier les mots-clés), en t'aidant de ce que montrent les images.`
   : 'Aucun texte fourni : observe attentivement les images (photos ou images extraites des vidéos) et raconte ce qu\'elles montrent, de façon concrète et vivante.'}${nPhoto ? ' Ce post fait partie d\'une série : appuie-toi surtout sur ce que montre CETTE photo pour que chaque texte soit unique.' : ''}
 ${$('partner').value ? 'Partenaire à taguer : ' + $('partner').value + (PARTNER_X[$('partner').value] ? ' (sur X : ' + PARTNER_X[$('partner').value] + ')' : '') + '.' : ''}
@@ -499,6 +571,7 @@ function filesFor(net) {
   return [...imgs, ...outputs.videos];
 }
 function drawNets(caps) {
+  caps = withArticle(caps);
   const box = $('nets'); box.innerHTML = '';
   for (const n of BRANDS[brand].nets) {
     const N = NETS[n];
@@ -536,11 +609,12 @@ function drawNets(caps) {
       // Facebook = relais d'Instagram : même texte, mis à jour tout seul tant qu'on ne le modifie pas
       d.classList.add('relay'); let own = false;
       ta.addEventListener('input', () => { own = true; });
-      setTimeout(() => { const ig = document.querySelector('#nets textarea[data-net=instagram]'); if (ig) { ta.value = ig.value.replace('lien en bio', 'https://' + BRANDS[brand].site); ig.addEventListener('input', () => { if (!own) { ta.value = ig.value.replace('lien en bio', 'https://' + BRANDS[brand].site); ta.dispatchEvent(new Event('input')); } }); } }, 0);
+      setTimeout(() => { const ig = document.querySelector('#nets textarea[data-net=instagram]'); if (ig) { ta.value = ig.value.replace('lien en bio', bioLink()); ig.addEventListener('input', () => { if (!own) { ta.value = ig.value.replace('lien en bio', bioLink()); ta.dispatchEvent(new Event('input')); } }); } }, 0);
       const t = d.querySelector('strong'); t.textContent = 'Facebook (relais d\'Instagram)';
     }
     const cnt = d.querySelector('.count');
-    const upd = () => { cnt.textContent = ta.value.length + (N.max ? ' / ' + N.max : '') + ' caractères'; cnt.classList.toggle('over', !!N.max && ta.value.length > N.max); };
+    const len = () => n === 'x' ? xLen(ta.value) : ta.value.length;
+    const upd = () => { cnt.textContent = len() + (N.max ? ' / ' + N.max : '') + ' caractères'; cnt.classList.toggle('over', !!N.max && len() > N.max); };
     ta.oninput = upd; upd();
     box.append(d);
   }
@@ -761,7 +835,7 @@ async function prepareQueue() {
       if (k) await sleep(12500); // 5 requêtes par minute au maximum en gratuit
       try { caps = { ...caps, ...(await aiCaptions(o, true)) }; } catch (e) { aiFail = e.message; }
     }
-    queue.push({ outputs: o, caps });
+    queue.push({ outputs: o, caps: withArticle(caps) });
   }
   msg($('prepMsg'), aiFail ? 'err' : '', aiFail ? 'IA indisponible (' + aiFail + '), légendes du guide utilisées pour la suite.' : '');
   drawQueue();
@@ -846,6 +920,8 @@ const QUEUE_READY = true;
 $('m-queue').onclick = () => QUEUE_READY ? setMode('queue') : toast('Réserve bientôt disponible : branchement Make en cours');
 if (!QUEUE_READY) { $('m-queue').style.opacity = '.5'; $('m-queue').querySelector('span').textContent = 'Bientôt disponible (branchement en cours)'; }
 $('about').addEventListener('input', autoTags);
+$('blogBtn').onclick = loadBlog;
+$('blogSel').onchange = e => e.target.value === '' ? clearArticle() : chooseArticle(+e.target.value);
 $('partner').addEventListener('change', autoTags);
 $('tags').addEventListener('input', () => { tagsEdited = !!$('tags').value.trim(); });
 $('b-perle').onclick = () => setBrand('perle');
